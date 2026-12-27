@@ -21,12 +21,24 @@ app = typer.Typer(
 
 
 def resolve_source(source: str, output: str) -> str:
-    """If source is a git URL, clone it to output/source; return local path."""
+    """If source is a git URL, clone it to output/source; return local path.
+
+    Shallow, timeout-bounded clone behind ``--`` so a URL can never be
+    parsed as a git option, and a stale ``output/source`` from a previous
+    run is replaced instead of failing on a non-empty directory.
+    """
     if source.startswith("https://") or source.startswith("git@"):
         dest = Path(output) / "source"
+        if dest.exists():
+            import shutil
+
+            shutil.rmtree(dest)
         dest.mkdir(parents=True, exist_ok=True)
         console.print(f"[yellow]Cloning: {source} → {dest}[/yellow]")
-        subprocess.run(["git", "clone", source, str(dest)], check=True)
+        subprocess.run(
+            ["git", "clone", "--depth", "1", "--", source, str(dest)],
+            check=True, timeout=120,
+        )
         return str(dest)
     return source
 

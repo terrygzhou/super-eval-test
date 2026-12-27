@@ -20,6 +20,9 @@ superApp_output/
 
 # Auto-generated config
 config.yaml
+# Secrets (env files, keys)
+.env
+*.key
 !.config.example.yaml
 !config.example.yaml
 
