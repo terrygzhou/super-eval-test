@@ -1,0 +1,42 @@
+# STAGING ONLY — super-eval-test (superApp CLI) staging image.
+# Built from the PR head under test; not the production image (there is no
+# production service yet — superApp is a CLI, not an HTTP app, so staging
+# publishes no port; verification is `superApp --help` + a --dry-run smoke).
+FROM python:3.12-slim
+
+ARG STAGING_GIT_SHA=unknown
+LABEL org.super-eval-test.env="staging" \
+      org.super-eval-test.git-sha="${STAGING_GIT_SHA}"
+
+COPY --from=ghcr.io/astral-sh/uv:0.9.5 /uv /uvx /usr/local/bin/
+
+WORKDIR /app
+
+# Lockfiles first so the dependency layer is cached until uv.lock changes.
+# --locked fails the build if pyproject.toml and uv.lock drift apart.
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --extra dev --no-install-project
+
+COPY src ./src
+COPY tests ./tests
+# Repo-root files read by tests (config.example.yaml, run_test.sh, .gitignore)
+COPY .gitignore config.example.yaml run_test.sh ./
+RUN uv sync --locked --extra dev && \
+    uv run --no-sync superApp --help >/dev/null && \
+    rm -rf /root/.cache
+
+# One test shells out to `git check-ignore`; the build context excludes .git,
+# so initialise a throwaway repo (check-ignore needs no commits).
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/* \
+    && git init -q /app
+
+# Run unprivileged; uv writes its cache under $HOME at exec time.
+RUN useradd --create-home --uid 10001 staging && \
+    mkdir -p /app/.staging-smoke && chown -R staging:staging /app
+USER staging
+ENV UV_CACHE_DIR=/tmp/uv-cache SUPERAPP_ENV=staging
+HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=20s \
+    CMD uv run --no-sync superApp --help >/dev/null || exit 1
+
+CMD ["sleep", "infinity"]

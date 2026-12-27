@@ -1,0 +1,27 @@
+# STAGING ONLY — EYWA-412. Production is deployed separately by Terry
+# from main after this step; nothing here touches production.
+# superApp is a CLI (no HTTP port), so staging is a long-lived container
+# verified with a healthcheck + `docker compose exec` smoke calls.
+services:
+  staging:
+    build:
+      context: .
+      dockerfile: Dockerfile.staging
+      args:
+        STAGING_GIT_SHA: ${STAGING_GIT_SHA:-unknown}
+    container_name: super-eval-test-staging
+    restart: "no"
+    environment:
+      SUPERAPP_ENV: staging
+      UV_CACHE_DIR: /tmp/uv-cache
+    volumes:
+      - super-eval-test-staging-output:/app/.staging-smoke
+    healthcheck:
+      test: ["CMD", "uv", "run", "--no-sync", "superApp", "--help"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  super-eval-test-staging-output:
