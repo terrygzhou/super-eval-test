@@ -1,0 +1,53 @@
+rules:
+  - id: py-shell-true
+    languages: [python]
+    severity: WARNING
+    message: "shell=True with string interpolation risks word-splitting / injection; prefer list-form argv."
+    pattern: subprocess.run(..., shell=True, ...)
+  - id: py-eval-exec
+    languages: [python]
+    severity: WARNING
+    message: "eval/exec on non-literal input."
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+  - id: py-pickle-load
+    languages: [python]
+    severity: WARNING
+    message: "pickle.load of untrusted data."
+    pattern-either:
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)
+  - id: py-yaml-unsafe-load
+    languages: [python]
+    severity: WARNING
+    message: "yaml.load without SafeLoader."
+    pattern-not: yaml.load(..., Loader=yaml.SafeLoader)
+    pattern: yaml.load(...)
+  - id: py-os-system
+    languages: [python]
+    severity: WARNING
+    message: "os.system / os.popen string command."
+    pattern-either:
+      - pattern: os.system(...)
+      - pattern: os.popen(...)
+  - id: py-xml-untrusted-parse
+    languages: [python]
+    severity: INFO
+    message: "ElementTree parse of untrusted XML (billion-laughs / XXE); consider defusedxml."
+    pattern-either:
+      - pattern: xml.etree.ElementTree.fromstring(...)
+      - pattern: xml.etree.ElementTree.parse(...)
+  - id: py-verify-false
+    languages: [python]
+    severity: WARNING
+    message: "verify=False disables TLS verification."
+    pattern: $FUNC(..., verify=False, ...)
+  - id: py-random-secrets
+    languages: [python]
+    severity: INFO
+    message: "random module used where secrets should be used for security values."
+    pattern-either:
+      - pattern: random.randint(...)
+      - pattern: random.choice(...)
+      - pattern: random.random(...)
