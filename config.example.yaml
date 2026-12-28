@@ -102,7 +102,7 @@ cost:
 # and set enabled: true. No new `superApp gate` flags.
 # trace:
 #   enabled: false
-#   endpoint: "http://localhost:4318"  # OTLP/HTTP; Phoenix UI on :6006
+#   endpoint: "http://localhost:6006"  # OTLP/HTTP; Phoenix UI on :6006
 #   include_text: false                # store prompt/output text only when true; or SUPERAPP_TRACE_INCLUDE_TEXT (env > config > default); Privacy Act 1988 (Cth) / APPs posture
 #   retention_days: 90                 # prune traces older than this
 #   export_timeout_s: 2.0              # bounded flush at report assembly
