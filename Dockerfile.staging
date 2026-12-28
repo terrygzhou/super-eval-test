@@ -29,7 +29,7 @@ RUN uv sync --locked --extra dev && \
 
 # One test shells out to `git check-ignore`; the build context excludes .git,
 # so initialise a throwaway repo (check-ignore needs no commits).
-RUN apt-get update && apt-get install -y --no-install-recommends git \
+RUN apt-get update && apt-get install -y --no-install-recommends git curl \
     && rm -rf /var/lib/apt/lists/* \
     && git init -q /app
 
