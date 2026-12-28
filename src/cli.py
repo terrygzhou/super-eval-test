@@ -463,6 +463,14 @@ def traces_prune(
     console.print(_json.dumps({"deleted": deleted, "retention_days": retention_days}, indent=2))
 
 
+@app.command(name="mcp", help="Serve the pipeline over MCP (stdio)")
+def mcp() -> None:
+    """Serve the pipeline over MCP (stdio)."""
+    from src.mcp_server import main as mcp_main
+
+    mcp_main()
+
+
 def main() -> None:
     app()
 

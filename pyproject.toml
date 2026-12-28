@@ -15,6 +15,7 @@ dependencies = [
     "opentelemetry-sdk>=1.25",
     "opentelemetry-exporter-otlp-proto-http>=1.25",
     "defusedxml>=0.7",
+    "mcp>=1.9",
 ]
 
 [project.optional-dependencies]
@@ -22,6 +23,7 @@ dev = ["pytest>=8.3", "pytest-asyncio>=0.24"]
 
 [project.scripts]
 superApp = "src.cli:main"
+superApp-mcp = "src.mcp_server:main"
 
 [build-system]
 requires = ["setuptools>=68.0"]
