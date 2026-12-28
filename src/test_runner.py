@@ -47,12 +47,16 @@ class TestRunner:
         viewport: dict[str, int] | None = None,
         storage_state: str | None = None,
         artifacts_dir: str = "./artifacts",
+        ignore_https_errors: bool = False,
     ):
         self.target_url = target_url
         self.headless = headless
         self.timeout_ms = timeout_ms
         self.viewport = viewport or {"width": 1280, "height": 720}
         self.storage_state = storage_state
+        # Verify TLS by default; opt in to ignoring cert errors only for
+        # local/self-signed targets (browser.ignore_https_errors in config).
+        self.ignore_https_errors = ignore_https_errors
         self.artifacts_dir = Path(artifacts_dir)
         self.artifacts_dir.mkdir(parents=True, exist_ok=True)
 
@@ -68,7 +72,7 @@ class TestRunner:
         self._browser = await self._playwright.chromium.launch(headless=self.headless)
         context_opts: dict[str, Any] = {
             "viewport": self.viewport,
-            "ignore_https_errors": True,
+            "ignore_https_errors": self.ignore_https_errors,
         }
         if self.storage_state:
             context_opts["storage_state"] = self.storage_state

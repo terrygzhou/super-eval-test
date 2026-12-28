@@ -121,6 +121,12 @@ class Pipeline:
             if self.agent_workspace
             else Path(__file__).parent.parent / "workspace" / "source"
         )
+        # The workspace is wiped (rmtree) and refilled from source_root, so
+        # refuse targets that would be catastrophic to wipe or that alias
+        # the source itself (copytree onto its own input).
+        source_resolved = Path(source_root).expanduser().resolve()
+        if host_workspace in (Path("/"), Path.home().resolve()) or host_workspace == source_resolved:
+            raise ValueError(f"Refusing agent workspace {host_workspace}: too broad or same as source {source_resolved}")
         host_workspace.parent.mkdir(parents=True, exist_ok=True)
         if host_workspace.exists():
             shutil.rmtree(str(host_workspace))
@@ -375,6 +381,7 @@ class Pipeline:
             viewport=browser_cfg.get("viewport", {"width": 1280, "height": 720}),
             storage_state=browser_cfg.get("storage_state"),
             artifacts_dir=str(self.artifacts_dir),
+            ignore_https_errors=browser_cfg.get("ignore_https_errors", False),
         )
 
         await runner.start()
@@ -579,6 +586,7 @@ async def _run_gate_impl(
         viewport=browser_cfg.get("viewport", {"width": 1280, "height": 720}),
         storage_state=browser_cfg.get("storage_state"),
         artifacts_dir=str(self.artifacts_dir),
+        ignore_https_errors=browser_cfg.get("ignore_https_errors", False),
     )
     await runner.start()
 

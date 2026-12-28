@@ -63,6 +63,9 @@ openhands:
 browser:
   headless: true
   timeout_ms: 30000
+  # Verify HTTPS certificates by default. Set true only for local
+  # self-signed targets.
+  ignore_https_errors: false
   viewport:
     width: 1280
     height: 720
