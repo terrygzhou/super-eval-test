@@ -95,3 +95,16 @@ cost:
   rate_table:
     per_1k_input_usd: 0.0
     per_1k_output_usd: 0.0
+
+# Trace backend (EYWA-421 Phase B): Phoenix via OTel, self-hosted.
+# Disabled by default — the gate writes local-file traces only.
+# Enable with: docker compose -f compose.yaml up -d phoenix, then uncomment
+# and set enabled: true. No new `superApp gate` flags.
+# trace:
+#   enabled: false
+#   endpoint: "http://localhost:4318"  # OTLP/HTTP; Phoenix UI on :6006
+#   include_text: false                # store prompt/output text only when true
+#   retention_days: 90                 # prune traces older than this
+#   export_timeout_s: 2.0              # bounded flush at report assembly
+#   lef_cycle_id: ""                   # or SUPERAPP_LEF_CYCLE_ID
+#   config_version: ""                 # or SUPERAPP_LEF_CONFIG_VERSION
