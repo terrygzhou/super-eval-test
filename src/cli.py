@@ -300,6 +300,18 @@ def gate(
         False, "--cost-gate",
         help="Treat a cost-limit breach as a gate failure",
     ),
+    allow_suite_change: bool = typer.Option(
+        False, "--allow-suite-change",
+        help="Save a baseline even when the suite hash differs from the stored one",
+    ),
+    trace_backend: str = typer.Option(
+        "local", "--trace-backend",
+        help="Trace backend: 'local' (Phase B default; other backends arrive in Phase 2)",
+    ),
+    log_correlation: bool = typer.Option(
+        False, "--log-correlation",
+        help="Correlate server-log error match-spans into each trial record (default off)",
+    ),
     output: str = typer.Option(
         "./superApp_output", "--output", "-o",
         help="Output/report directory for all artifacts",
@@ -347,6 +359,9 @@ def gate(
                 target_override=target,
                 cost_gate=cost_gate,
                 fail_on_regression=fail_on_regression,
+                allow_suite_change=allow_suite_change,
+                trace_backend=trace_backend,
+                log_correlation=log_correlation,
             )
         except Exception as exc:
             console.print(f"[red]Gate infra error: {exc}[/red]")

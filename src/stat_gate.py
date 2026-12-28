@@ -50,6 +50,13 @@ def wilson_ci(p: float, n: int, z: float = _Z_DEFAULT) -> tuple[float, float]:
     return (low, high)
 
 
+def _rate(entry: dict[str, Any]) -> float:
+    """Rate from a task entry: prefer ``success_rate``, fall back to ``rate``."""
+    if "success_rate" in entry:
+        return float(entry["success_rate"])
+    return float(entry.get("rate", 0.0))
+
+
 def _entry_ci(entry: dict[str, Any]) -> tuple[float, float]:
     """Pull the CI (low, high) out of a report/baseline task entry.
 
@@ -59,9 +66,7 @@ def _entry_ci(entry: dict[str, Any]) -> tuple[float, float]:
     ci = entry.get("ci")
     if ci is not None:
         return (float(ci[0]), float(ci[1]))
-    rate = float(entry.get("rate", 0.0))
-    n = int(entry.get("n_trials", 0))
-    return wilson_ci(rate, n)
+    return wilson_ci(_rate(entry), int(entry.get("n_trials", 0)))
 
 
 def compare_to_baseline(
@@ -86,15 +91,19 @@ def compare_to_baseline(
 
     tasks: dict[str, Any] = {}
     overall = "PASS"
-    for name, cur in current.items():
+    for name in set(current) | set(baseline):
+        cur = current.get(name)
         base = baseline.get(name)
+        if cur is None:
+            tasks[name] = {"verdict": "removed", "baseline_rate": _rate(base),
+                           "baseline_ci": list(_entry_ci(base))}
+            continue
         if base is None:
-            # New task not present in baseline: treat as established for it.
-            tasks[name] = {"verdict": "established", "current": _entry_ci(cur)}
+            tasks[name] = {"verdict": "added", "current": _entry_ci(cur)}
             continue
         cur_ci = _entry_ci(cur)
-        cur_rate = float(cur.get("rate", 0.0))
-        base_rate = float(base.get("rate", 0.0))
+        cur_rate = _rate(cur)
+        base_rate = _rate(base)
         base_ci = _entry_ci(base)
 
         cur_low, cur_high = cur_ci
@@ -124,9 +133,22 @@ def compare_to_baseline(
     return {"established": False, "overall": overall, "tasks": tasks}
 
 
-def save_baseline(report: dict[str, Any], path: str) -> str:
-    """Persist a gate report as a baseline (JSON) and return the path."""
+def save_baseline(report: dict[str, Any], path: str, *, allow_suite_change: bool = False) -> str:
+    """Persist a gate report as a baseline (JSON) and return the path.
+
+    When a stored baseline exists and its provenance suite hash differs from
+    the new report's, reject the save (naming both hashes) unless
+    ``allow_suite_change`` — a rejected save leaves the baseline untouched.
+    """
     p = Path(path)
+    if p.exists():
+        stored = load_baseline(str(p))
+        old_hash = (stored or {}).get("provenance", {}).get("suite_hash")
+        new_hash = report.get("provenance", {}).get("suite_hash")
+        if old_hash and new_hash and old_hash != new_hash and not allow_suite_change:
+            raise BaselineError(
+                f"suite hash changed: stored baseline {old_hash} != new report {new_hash} "
+                f"(pass allow_suite_change to save anyway)")
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
     return str(p)

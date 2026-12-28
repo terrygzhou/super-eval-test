@@ -91,11 +91,11 @@ def test_compare_missing_baseline_means_establish():
     assert result["overall"] == "ESTABLISHED"
 
 
-def test_compare_new_task_not_in_baseline_is_established():
+def test_compare_new_task_not_in_baseline_is_added():
     baseline = {"a": _entry(1.0, [0.75, 1.0])}
     current = {"a": _entry(1.0, [0.75, 1.0]), "new": _entry(0.5, [0.2, 0.8])}
     result = stat_gate.compare_to_baseline(current, baseline)
-    assert result["tasks"]["new"]["verdict"] == "established"
+    assert result["tasks"]["new"]["verdict"] == "added"  # EYWA-418: established for new tasks
     assert result["overall"] == "PASS"
 
 
