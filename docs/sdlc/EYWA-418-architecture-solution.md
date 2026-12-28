@@ -24,10 +24,10 @@ exporter, deferred to Phase 2.
 |---|---|---|---|---|---|
 | US-1 | FR-1, FR-2 · AC-1.1–AC-1.6, AC-2.1–AC-2.2 | §2.1 aggregation semantics | `task_suite` validation; `combine_grade_results` | 1.1, 1.2 | TC-US1-01…07 |
 | US-2 | FR-3–FR-6 · AC-3.1–AC-4.3, AC-5.1, AC-6.1–AC-6.2 | §2.2 rate table / per-trial recording | `graders` usage; `cost_tracker` entries + p50/p95; `pipeline` loop | 2.1, 2.2, 3.1, 3.2 | TC-US2-01…08 |
-| US-3 | FR-7, FR-8 · AC-7.1, AC-7.2, AC-8.1, AC-8.2 | §2.3 provenance | `stat_gate.save_baseline` guard; `pipeline` provenance block | 4.2 | TC-US3-01…04 |
+| US-3 | FR-7, FR-8 · AC-7.1, AC-7.2, AC-8.1, AC-8.2 | §2.3 provenance | `stat_gate.save_baseline` guard; `pipeline` provenance block | 4.2 | TC-US3-01…05 |
 | US-4 | FR-9, FR-10 · AC-9.1, AC-9.2, AC-10.1, AC-10.2 | §2.6 symmetric diff | `stat_gate.compare_to_baseline` union + `_rate()` | 4.1 | TC-US4-01…04 |
 | US-5 | FR-11, FR-12 · AC-11.1, AC-11.2, AC-12.1, AC-12.2 | §2.5 judge states | `graders._parse_judge_response`, transport `JudgeResponse` | 2.1, 2.2 | TC-US5-01…04 |
-| US-6 | FR-13–FR-15 · AC-13.1–AC-15.2 | §2.4 local-first traces | `trial_trace` model + `LocalTraceExporter`; `pipeline` export | 5.1, 5.2 | TC-US6-01…06 |
+| US-6 | FR-13–FR-15 · AC-13.1–AC-15.2 | §2.4 local-first traces | `trial_trace` model + `LocalTraceExporter`; `pipeline` export; retention prune (task 5.3) | 5.1, 5.2, 5.3 | TC-US6-01…07 |
 | US-7 | FR-16 · AC-16.1, AC-16.2 | §2.7 / LLD 3.7 | `LogMonitor` wiring behind `--log-correlation` | 6.1 | TC-US7-01, TC-US7-02 |
 | US-8 | FR-17, FR-18 · AC-17.1, AC-17.2, AC-18.1, AC-18.2 | §2.7 compatibility | `cli` optional flags only; other commands untouched | 6.2, 7.1 | TC-US8-01…04 |
 
@@ -67,8 +67,10 @@ flowchart LR
 - **Traces:** local files always; backend behind a
   `TrialTraceExporter` protocol, opt-in via `config.trace.backend`
   (default `local`). Phoenix vs Langfuse deferred to Phase 2 (the
-  one-way-door licence choice). Retention hook `trace.retention_days`
-  (default operator-managed).
+  one-way-door licence choice). Retention: task 5.3 prunes old
+  `trial-*.json` on startup when `config.trace.retention_days` is set,
+  no-op when `None` (operator-managed default). Trace content echoes
+  verbatim trial data (synthetic fixtures only, no redaction in Phase B).
 - **Judge states:** `passed | failed | unparseable | unavailable |
   not_configured`; `unparseable` is a state, not a fail.
 - **Baseline diff:** union iteration (`added` / `removed`); rate lookup
@@ -174,8 +176,8 @@ and fake targets; TC IDs in `test-cases.md`. Baseline 57 passed at
 `b7d3938` must stay green.
 
 **Deferred (explicit):** tracing-backend choice (Phase 2); task-level
-`weighted` threshold field; judge calibration, `superApp ab`,
-agent-mode grading (roadmap Phases 2–3).
+`weighted` threshold field (0.5 final for BUILD); judge calibration,
+`superApp ab`, agent-mode grading (roadmap Phases 2–3).
 
 ## 4. Task plan
 
@@ -183,20 +185,21 @@ Ordered list from `openspec/changes/eywa-418-evaluation-fidelity-traces/tasks.md
 (owner: Chief Engineer unless noted; every task cites TCs and is one
 build/test cycle, TDD-first):
 
-1. **1.1** Task aggregation parsing/validation (`task_suite.py`) — TC-US1-01…05
-2. **1.2** `combine_grade_results` (`graders.py`) — TC-US1-01…05
+1. **1.1** Task aggregation parsing/validation (`task_suite.py`) — TC-US1-01…06
+2. **1.2** `combine_grade_results` (`graders.py`, threshold 0.5 final) — TC-US1-01…07
 3. **2.1** `GradeResult` states + first-JSON parsing — TC-US5-01…03
 4. **2.2** Judge transport returns usage — TC-US2-01, TC-US2-02, TC-US5-04
-5. **3.1** Per-trial cost entries + percentiles (`cost_tracker.py`) — TC-US2-03…07
-6. **3.2** Per-trial wiring in `_run_gate_impl` — TC-US2-04…07, TC-US8-01
+5. **3.1** Per-trial cost entries + percentiles (`cost_tracker.py`) — TC-US2-03…08
+6. **3.2** Per-trial wiring in `_run_gate_impl` — TC-US2-04…08, TC-US8-01
 7. **4.1** Symmetric baseline diff + rate-key normalisation — TC-US4-01…04
-8. **4.2** Baseline hash guard + provenance block — TC-US3-01…04
-9. **5.1** `trial_trace.py` model + local exporter — TC-US6-01…04
+8. **4.2** Baseline hash guard + provenance block (incl. judge host/prompt-hash, no key — TC-US3-05) — TC-US3-01…05
+9. **5.1** `trial_trace.py` model + local exporter — TC-US6-01…04, TC-US6-06
 10. **5.2** Export every trial; mid-run fallback — TC-US6-01, TC-US6-05
-11. **6.1** `--log-correlation` (match-spans only) — TC-US7-01, TC-US7-02
-12. **6.2** `--allow-suite-change`, `--trace-backend`, config docs — TC-US3-03, TC-US6-05, TC-US8-02…04
-13. **7.1** Full `pytest` + `openspec validate` (QA) — all TCs
-14. **7.2** Stub-target demo evidence: exits 0/1/2, judge-down, failed-trace open (QA) — TC-US5-04, TC-US6-01, TC-US8-01
+11. **5.3** Retention pruning on startup (set → prune, `None` → keep all) — TC-US6-07
+12. **6.1** `--log-correlation` (match-spans only) — TC-US7-01, TC-US7-02
+13. **6.2** `--allow-suite-change`, `--trace-backend`, config docs — TC-US3-03, TC-US6-05, TC-US8-02…04
+14. **7.1** Full `pytest` + `openspec validate` (QA) — all TCs
+15. **7.2** Stub-target demo evidence: exits 0/1/2, judge-down, failed-trace open (QA) — TC-US5-04, TC-US6-01, TC-US8-01
 
 Human input / access needed: none for BUILD. Phase 2 needs Terry's
 tracing-backend licence decision (Phoenix vs Langfuse) and the
@@ -205,6 +208,7 @@ judge-calibration slice decision.
 ## 5. Test cases
 
 `docs/sdlc/EYWA-418-test-cases.md` (identical copy in the change dir):
-32 TCs (TC-US1-01…TC-US8-04), every US ≥1 TC, every AC (40, incl. the
-4 Phase B pins) ≥1 TC, every TC cites a US + AC with Type,
-Preconditions, Given/When/Then, and expected result.
+41 TCs (TC-US1-01…TC-US8-04, incl. TC-US3-05 judge provenance controls
+and TC-US6-07 retention pruning from the design-review pins), every US
+≥1 TC, every AC (40, incl. the 4 Phase B pins) ≥1 TC, every TC cites a
+US + AC with Type, Preconditions, Given/When/Then, and expected result.

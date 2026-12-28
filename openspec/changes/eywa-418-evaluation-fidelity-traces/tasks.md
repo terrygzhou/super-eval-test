@@ -12,12 +12,14 @@ Baseline: `pytest` = 57 passed at `b7d3938` — keep green throughout.
   rule, missing/invalid weights, negative `max_cost_usd` → error naming
   the task). **Done:** unit tests cover valid `all`/`any`/`weighted`
   and each invalid form. **Owner:** Chief Engineer. **TCs:**
-  TC-US1-01, TC-US1-02, TC-US1-03, TC-US1-04, TC-US1-05.
+  TC-US1-01, TC-US1-02, TC-US1-03, TC-US1-04, TC-US1-05, TC-US1-06.
   **Depends:** none.
 - [ ] 1.2 Add `combine_grade_results(results, spec)` in `src/graders.py`
-  (`all` / `any` / `weighted` with §2.1 semantics). **Done:** unit tests
-  for pass/fail under each rule, incl. `score=None` fallback. **Owner:**
-  Chief Engineer. **TCs:** TC-US1-01..05. **Depends:** 1.1 (types only).
+  (`all` / `any` / `weighted` with §2.1 semantics, threshold 0.5 final
+  for BUILD). **Done:** unit tests for pass/fail under each rule, incl.
+  `score=None` fallback. **Owner:** Chief Engineer. **TCs:**
+  TC-US1-01, TC-US1-02, TC-US1-03, TC-US1-04, TC-US1-05, TC-US1-06,
+  TC-US1-07. **Depends:** 1.1 (types only).
 
 ## 2. Judge parsing + measured usage (`src/graders.py`)
 
@@ -40,12 +42,13 @@ Baseline: `pytest` = 57 passed at `b7d3938` — keep green throughout.
   `record_trial()` as a wrapper. **Done:** existing `test_cost_tracker.py`
   green plus per-trial + percentile tests (incl. no-rate-table → 0.0).
   **Owner:** Chief Engineer. **TCs:** TC-US2-03, TC-US2-04, TC-US2-05,
-  TC-US2-06, TC-US2-07. **Depends:** none.
+  TC-US2-06, TC-US2-07, TC-US2-08. **Depends:** none.
 - [ ] 3.2 Wire per-trial recording into `_run_gate_impl` (inside the
   trial loop; `tool_calls = len(result.steps)`; flag `max_cost_usd`
   overruns per trial). **Done:** 4-step trial at N=5 records 4; over-limit
   passing trial flagged, still passed. **Owner:** Chief Engineer.
-  **TCs:** TC-US2-04, TC-US2-05, TC-US2-06, TC-US2-07, TC-US8-01.
+  **TCs:** TC-US2-04, TC-US2-05, TC-US2-06, TC-US2-07, TC-US2-08,
+  TC-US8-01.
   **Depends:** 1.2, 2.2, 3.1.
 
 ## 4. Symmetric baseline diff + provenance (`src/stat_gate.py`, `src/pipeline.py`)
@@ -60,7 +63,10 @@ Baseline: `pytest` = 57 passed at `b7d3938` — keep green throughout.
   fallback, model `"none"` scripted, judge model/host/prompt hash,
   suite hash, N, seed `"none"`). **Done:** AC-7.1/7.2, AC-8.1/8.2 tests
   pass; scripted-only judge field reads `"none"`. **Owner:** Chief
-  Engineer. **TCs:** TC-US3-01, TC-US3-02, TC-US3-03, TC-US3-04.
+  Engineer. **TCs:** TC-US3-01, TC-US3-02, TC-US3-03, TC-US3-04,
+  TC-US3-05. **Done (TC-US3-05):** with a judge configured, provenance
+  carries `judge_host` (host only, no key) and `judge_prompt_hash`, and
+  a scan of provenance + trace files finds no `api_key` value.
   **Depends:** 4.1 (hash computed at suite load).
 
 ## 5. Trial traces (`src/trial_trace.py`, `src/pipeline.py`)
@@ -69,12 +75,18 @@ Baseline: `pytest` = 57 passed at `b7d3938` — keep green throughout.
   (never raises; `trace_fallback` flag). **Done:** failed-trial trace
   lists steps/LLM call in order with timings; artifact linked by trial
   id; no-artifact trial has no links. **Owner:** Chief Engineer.
-  **TCs:** TC-US6-01, TC-US6-02, TC-US6-03, TC-US6-04. **Depends:** 2.2
-  (judge call data).
+  **TCs:** TC-US6-01, TC-US6-02, TC-US6-03, TC-US6-04, TC-US6-06.
+  **Depends:** 2.2 (judge call data).
 - [ ] 5.2 Export every trial in `_run_gate_impl`; backend drop mid-run
   falls back locally and notes it. **Done:** no-backend run exits 0/1/2
   with local files; stub backend dropping after k trials still grades.
   **Owner:** Chief Engineer. **TCs:** TC-US6-01, TC-US6-05.
+  **Depends:** 5.1.
+- [ ] 5.3 Retention pruning on startup: when `config.trace.retention_days`
+  is set, delete `trial-*.json` older than the limit before the run;
+  when `None` (default), keep all traces (operator-managed). **Done:**
+  set-limit run prunes old traces and keeps recent ones; `None` prunes
+  nothing. **Owner:** Chief Engineer. **TCs:** TC-US6-07.
   **Depends:** 5.1.
 
 ## 6. Log correlation + CLI (`src/pipeline.py`, `src/cli.py`)
@@ -87,8 +99,8 @@ Baseline: `pytest` = 57 passed at `b7d3938` — keep green throughout.
 - [ ] 6.2 `--allow-suite-change`, `--trace-backend` flags (default
   `local`); document `trace:` in `config.example.yaml`. **Done:**
   `--help` shows flags; existing invocations unchanged. **Owner:**
-  Chief Engineer. **TCs:** TC-US3-03, TC-US6-05, TC-US8-02, TC-US8-03.
-  **Depends:** 4.2, 5.2.
+  Chief Engineer. **TCs:** TC-US3-03, TC-US6-05, TC-US8-02, TC-US8-03,
+  TC-US8-04. **Depends:** 4.2, 5.2.
 
 ## 7. Verification
 

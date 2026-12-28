@@ -43,8 +43,8 @@ flowchart LR
   grader type in the task; validation (all graders covered, all weights
   positive, sum > 0) happens at suite load, so a bad rule exits 2 before
   any trial (AC-1.3). Weights are normalised internally — authors need not
-  sum to 1.0. Threshold 0.5 is the Phase B default; making it a task field
-  is deferred to BUILD only if a task needs it (no SRS basis to guess now).
+  sum to 1.0. Threshold 0.5 is **final for BUILD**; a task-level threshold
+  field is a follow-up (no SRS basis to guess now).
 
 Task format (extends `Task` in `src/task_suite.py`):
 
@@ -94,8 +94,8 @@ existing task files keep working (FR-6, AC-6.1/AC-6.2).
   LLM calls — the trace must not imply any (Chief Engineer note).
 - Retention: BUILD default = keep all traces under the gitignored
   `superApp_output/`; a `config.trace.retention_days` (default `None` =
-  operator-managed) prunes old `trial-*.json` on startup. Flagged, not
-  hard-coded.
+  operator-managed) prunes old `trial-*.json` on startup. Task 5.3
+  implements this: prune on startup when set, no-op when `None`.
 - Export failures never fail the gate: a mid-run backend drop flips
   `trace_fallback: true` in the report and continues locally (AC-14.2).
 
@@ -130,6 +130,9 @@ end-to-end, not only in unit tests.
   under the output dir (gitignored); log correlation records the matching
   span/pattern only, never the whole line; fixtures stay synthetic
   (`test-…@example.com` convention) — BUILD must not introduce real data.
+  Trace content rule: step `details` / judge `detail` echo verbatim trial
+  data (synthetic fixtures only, no redaction in Phase B); re-check at the
+  Phase 2 backend choice (Phoenix vs Langfuse).
 - **Observability:** per-trial cost/latency + traces are the observability
   surface; no new service.
 - **Compatibility (NFR-6):** report additions are additive fields only;
@@ -296,6 +299,6 @@ green, plus new tests.
 ## 5. Deferred (explicit, with reason)
 
 - Tracing backend choice (Phoenix vs Langfuse) — Phase 2; local files suffice now.
-- Task-level `weighted` threshold field — no SRS basis; 0.5 default.
+- Task-level `weighted` threshold field — 0.5 final for BUILD (task 1.2); a task field is a follow-up.
 - Judge calibration, `superApp ab`, agent-mode grading — roadmap Phases 2–3.
-- Trace retention pruning implementation beyond the `retention_days` hook.
+- Trace retention: task 5.3 prunes on startup when `retention_days` is set, no-op when `None` (operator-managed default).

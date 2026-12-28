@@ -126,6 +126,12 @@ Stubbed judge transports and fake targets only — no live LLM needed except dem
 - **When** the save runs
 - **Then** the new baseline is saved and records the new suite hash.
 
+### TC-US3-05 — Judge provenance controls: host only, prompt hash, no key
+- **AC:** AC-7.1 · **Type:** unit · **Preconditions:** judge configured with `api_key`, endpoint host, and a prompt template + rubric.
+- **Given** a completed gate run with a judge
+- **When** provenance and trace files are inspected
+- **Then** provenance contains `judge_host` (host only, no key) and `judge_prompt_hash` (sha256), and a scan of provenance + trace files finds no `api_key` value.
+
 ## US-4 — Symmetric baseline diff (FR-9, FR-10)
 
 ### TC-US4-01 — Baseline-only task listed as removed
@@ -216,6 +222,12 @@ Stubbed judge transports and fake targets only — no live LLM needed except dem
 - **When** inspected
 - **Then** it shows no artifact links.
 
+### TC-US6-07 — Retention pruning on startup (set vs `None`)
+- **AC:** AC-13.1, AC-14.1 · **Type:** unit · **Preconditions:** old and recent `trial-*.json` files in the output traces dir.
+- **Given** `config.trace.retention_days` is set
+- **When** the gate starts
+- **Then** traces older than the limit are pruned and recent traces remain inspectable; with `retention_days` unset (`None`), nothing is pruned.
+
 ## US-7 — Optional log correlation in the gate (FR-16)
 
 ### TC-US7-01 — Enabled: log error correlated into the trial record
@@ -262,10 +274,10 @@ Stubbed judge transports and fake targets only — no live LLM needed except dem
 |---|---|---|
 | US-1 | TC-US1-01…07 | AC-1.1–AC-1.6, AC-2.1, AC-2.2 |
 | US-2 | TC-US2-01…08 | AC-3.1, AC-3.2, AC-4.1–AC-4.3, AC-5.1, AC-6.1, AC-6.2 |
-| US-3 | TC-US3-01…04 | AC-7.1, AC-7.2, AC-8.1, AC-8.2 |
+| US-3 | TC-US3-01…05 | AC-7.1, AC-7.2, AC-8.1, AC-8.2 |
 | US-4 | TC-US4-01…04 | AC-9.1, AC-9.2, AC-10.1, AC-10.2 |
 | US-5 | TC-US5-01…04 | AC-11.1, AC-11.2, AC-12.1, AC-12.2 |
-| US-6 | TC-US6-01…06 | AC-13.1, AC-13.2, AC-14.1, AC-14.2, AC-15.1, AC-15.2 |
+| US-6 | TC-US6-01…07 | AC-13.1, AC-13.2, AC-14.1, AC-14.2, AC-15.1, AC-15.2 |
 | US-7 | TC-US7-01…02 | AC-16.1, AC-16.2 |
 | US-8 | TC-US8-01…04 | AC-17.1, AC-17.2, AC-18.1, AC-18.2 |
 
