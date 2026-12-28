@@ -484,7 +484,7 @@ EXIT_INFRA = 2
 def _junit_xml(report: dict, n_trials: int) -> str:
     """Render a JUnit-XML gate report: one <testsuite> per task, one
     <testcase> per trial. Stdlib xml only."""
-    import xml.etree.ElementTree as ET
+    import xml.etree.ElementTree as ET  # build-only (no parse); parsing uses defusedxml in tests  # nosemgrep: python.lang.security.use-defused-xml.use-defused-xml
 
     suites = ET.Element("testsuites", {"name": "superApp-gate"})
     for name, entry in report["tasks"].items():
