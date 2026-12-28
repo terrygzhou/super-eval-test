@@ -1,7 +1,7 @@
 """Drive Phases 3+4 of scripted mode with a hand-authored boundary dataset.
 
 Usage:
-  python boundary_run.py --dataset boundary_year.json \
+  python examples/boundary_run.py --dataset examples/boundary_year.json \
       --target http://localhost:8081 --source /path/to/src \
       --config config.yaml --output ./superApp_output
 """
