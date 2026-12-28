@@ -19,6 +19,8 @@ RUN uv sync --locked --extra dev --no-install-project
 
 COPY src ./src
 COPY tests ./tests
+# tests/test_dt_kb_kbsearch.py shells out to tools/dt-kb/kbsearch.sh
+COPY tools/dt-kb ./tools/dt-kb
 # Repo-root files read by tests (config.example.yaml, run_test.sh, .gitignore)
 COPY .gitignore config.example.yaml run_test.sh ./
 RUN uv sync --locked --extra dev && \
