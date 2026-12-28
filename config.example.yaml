@@ -98,3 +98,11 @@ cost:
   rate_table:
     per_1k_input_usd: 0.0
     per_1k_output_usd: 0.0
+
+# Trial traces (EYWA-418): local files under <output>/traces/<task>/ by default.
+# backend: 'local' only in Phase B (Phoenix/Langfuse arrive in Phase 2).
+# retention_days: when set, prune trial-*.json older than this on startup;
+# unset (null) keeps all traces (operator-managed).
+trace:
+  backend: local
+  retention_days: null

@@ -25,6 +25,45 @@ class GradeResult:
     score: float | None = None
     detail: str = ""
     grader_type: str = "scripted"
+    state: str = ""
+    parse_ok: bool | None = None
+    usage: dict | None = None
+
+
+@dataclass
+class JudgeResponse:
+    """A judge transport result: raw content plus optional token usage."""
+
+    content: str
+    usage: dict | None = None
+
+
+def combine_grade_results(results: list[GradeResult], spec) -> GradeResult:
+    """Combine grader results per the declared aggregation rule (FR-1).
+
+    ``all`` (default when undeclared): every grader passes. ``any``: at
+    least one passes. ``weighted``: weight-normalised mean score >= 0.5
+    (score falls back to 1.0/0.0 from ``passed`` when None).
+    """
+    rule = getattr(spec, "rule", None) or "all"
+    if rule == "any":
+        passed = any(r.passed for r in results)
+        return GradeResult(passed=passed, grader_type="combined", state="passed" if passed else "failed")
+    if rule == "weighted":
+        weights = getattr(spec, "weights", None) or {}
+        total_w = 0.0
+        weighted = 0.0
+        for r in results:
+            w = float(weights.get(r.grader_type, 1.0))
+            score = r.score if r.score is not None else (1.0 if r.passed else 0.0)
+            weighted += w * score
+            total_w += w
+        mean = (weighted / total_w) if total_w else 0.0
+        passed = mean >= 0.5
+        return GradeResult(passed=passed, score=mean, grader_type="combined",
+                           state="passed" if passed else "failed")
+    passed = bool(results) and all(r.passed for r in results)
+    return GradeResult(passed=passed, grader_type="combined", state="passed" if passed else "failed")
 
 
 @runtime_checkable
@@ -64,6 +103,7 @@ class ScriptedGrader:
             score=1.0 if passed else 0.0,
             detail=detail,
             grader_type=self.grader_type,
+            state="passed" if passed else "failed",
         )
 
 
@@ -83,16 +123,55 @@ def _build_judge_prompt(rubric: str, transcript: str) -> str:
     )
 
 
-def _parse_judge_response(content: str) -> dict[str, Any]:
+def _extract_first_json_object(content: str) -> str | None:
+    """Return the first balanced ``{...}`` substring (string-aware), or None."""
+    start = content.find("{")
+    if start < 0:
+        return None
+    depth = 0
+    in_str = False
+    escaped = False
+    for i in range(start, len(content)):
+        ch = content[i]
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return content[start:i + 1]
+    return None
+
+
+def _parse_judge_response(content: str) -> tuple[dict[str, Any], bool]:
+    """Extract the first JSON object from a judge response.
+
+    Returns ``(parsed, parse_ok)``. Prose / code fences are tolerated;
+    an unparseable response yields ``parse_ok=False`` (not a judged fail).
+    """
+    raw = _extract_first_json_object(content) if isinstance(content, str) else None
+    if raw is None:
+        return {"passed": False, "score": 0.0, "detail": "judge returned unparseable JSON"}, False
     try:
-        data = json.loads(content)
+        data = json.loads(raw)
     except (json.JSONDecodeError, TypeError):
-        return {"passed": False, "score": 0.0, "detail": "judge returned unparseable JSON"}
+        return {"passed": False, "score": 0.0, "detail": "judge returned unparseable JSON"}, False
+    if not isinstance(data, dict):
+        return {"passed": False, "score": 0.0, "detail": "judge returned unparseable JSON"}, False
     return {
         "passed": bool(data.get("passed", False)),
         "score": float(data.get("score", 0.0)),
         "detail": str(data.get("detail", "")),
-    }
+    }, True
 
 
 class LlmJudgeGrader:
@@ -141,35 +220,47 @@ class LlmJudgeGrader:
                 score=None,
                 detail="judge not configured; used scripted verdict",
                 grader_type=self.grader_type,
+                state="not_configured",
             )
         prompt = _build_judge_prompt(self.rubric, transcript)
         try:
-            content = self._call_judge(prompt)
+            response = self._call_judge(prompt)
         except Exception as exc:  # judge unavailable → fall back, don't fail the trial
             return GradeResult(
                 passed=scripted_passed,
                 score=None,
                 detail=f"judge unavailable ({exc}); used scripted verdict",
                 grader_type=self.grader_type,
+                state="unavailable",
             )
-        parsed = _parse_judge_response(content)
+        parsed, parse_ok = _parse_judge_response(response.content)
+        usage = response.usage if response.usage is not None else {"available": False}
+        if "available" not in usage:
+            usage = {**usage, "available": True}
+        state = "unparseable" if not parse_ok else ("passed" if parsed.get("passed") else "failed")
         return GradeResult(
             passed=parsed.get("passed", False),
             score=parsed.get("score"),
             detail=parsed.get("detail", "") or ("judge passed" if parsed.get("passed") else "judge failed"),
             grader_type=self.grader_type,
+            state=state,
+            parse_ok=parse_ok,
+            usage=usage,
         )
 
-    def _call_judge(self, prompt: str) -> str:
+    def _call_judge(self, prompt: str) -> JudgeResponse:
         base_url = self.judge_config.get("base_url")
         model = self.judge_config.get("model", "judge")
         api_key = self.judge_config.get("api_key", "")
-        if self._transport is not None:
-            return self._transport(base_url, model, prompt, api_key)
-        return _http_judge(base_url, model, prompt, api_key)
+        raw = self._transport(base_url, model, prompt, api_key) if self._transport is not None else _http_judge(base_url, model, prompt, api_key)
+        if isinstance(raw, JudgeResponse):
+            return raw
+        if isinstance(raw, tuple):
+            return JudgeResponse(content=str(raw[0]), usage=raw[1] if len(raw) > 1 else None)
+        return JudgeResponse(content=str(raw), usage=None)
 
 
-def _http_judge(base_url: str, model: str, prompt: str, api_key: str) -> str:
+def _http_judge(base_url: str, model: str, prompt: str, api_key: str) -> JudgeResponse:
     """Default transport: POST to an OpenAI-compatible chat-completions endpoint.
 
     Runs synchronously (the gate is a batch/CI command, not latency-critical).
@@ -189,7 +280,16 @@ def _http_judge(base_url: str, model: str, prompt: str, api_key: str) -> str:
         f"{base_url.rstrip('/')}/chat/completions", json=payload, headers=headers, timeout=120.0,
     )
     resp.raise_for_status()
-    return resp.json()["choices"][0]["message"]["content"]
+    body = resp.json()
+    usage = None
+    raw_usage = body.get("usage")
+    if isinstance(raw_usage, dict):
+        usage = {
+            "tokens_in": int(raw_usage.get("prompt_tokens", 0)),
+            "tokens_out": int(raw_usage.get("completion_tokens", 0)),
+            "available": True,
+        }
+    return JudgeResponse(content=body["choices"][0]["message"]["content"], usage=usage)
 
 
 def resolve_graders(

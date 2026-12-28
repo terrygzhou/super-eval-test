@@ -19,6 +19,14 @@ class TaskSuiteError(Exception):
 
 
 @dataclass
+class AggregationSpec:
+    """How a task's grader results combine into a trial verdict."""
+
+    rule: str = "all"  # all | any | weighted
+    weights: dict[str, float] | None = None
+
+
+@dataclass
 class Task:
     """A single curated gate task."""
 
@@ -28,6 +36,7 @@ class Task:
     description: str = ""
     graders: list[dict[str, Any]] = field(default_factory=list)
     cost_limits: dict[str, Any] | None = None
+    aggregation: AggregationSpec | None = None
     path: str = ""
 
 
@@ -53,6 +62,14 @@ def _coerce_task(raw: dict[str, Any], path: str) -> Task:
     cost_limits = raw.get("cost_limits")
     if cost_limits is not None and not isinstance(cost_limits, dict):
         raise TaskSuiteError(f"{path}: 'cost_limits' must be a mapping")
+    if cost_limits is not None and "max_cost_usd" in cost_limits:
+        value = cost_limits["max_cost_usd"]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+            raise TaskSuiteError(
+                f"{path}: task '{name}' has invalid cost_limits.max_cost_usd "
+                f"(must be a non-negative number): {value!r}")
+
+    aggregation = _parse_aggregation(raw.get("aggregation"), graders, name, path)
 
     # A task must not declare itself as a data generator.
     if raw.get("generate") is True:
@@ -65,8 +82,45 @@ def _coerce_task(raw: dict[str, Any], path: str) -> Task:
         description=str(raw.get("description", "")),
         graders=graders,
         cost_limits=cost_limits,
+        aggregation=aggregation,
         path=path,
     )
+
+
+def _parse_aggregation(raw: Any, graders: list[dict[str, Any]], name: Any, path: str) -> AggregationSpec | None:
+    """Parse/validate the optional ``aggregation`` key (FR-1, FR-6)."""
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        rule, weights = raw, None
+    elif isinstance(raw, dict):
+        rule, weights = raw.get("rule"), raw.get("weights")
+    else:
+        raise TaskSuiteError(f"{path}: task '{name}' aggregation must be a string or mapping")
+    if rule not in ("all", "any", "weighted"):
+        raise TaskSuiteError(f"{path}: task '{name}' has unknown aggregation rule {rule!r}")
+    if rule != "weighted":
+        if weights is not None:
+            raise TaskSuiteError(f"{path}: task '{name}' aggregation '{rule}' takes no weights")
+        return AggregationSpec(rule=rule)
+    if not isinstance(weights, dict) or not weights:
+        raise TaskSuiteError(f"{path}: task '{name}' aggregation 'weighted' requires a weights mapping")
+    types = {str(g.get("type", "scripted")) if isinstance(g, dict) else "scripted" for g in graders}
+    if not types:
+        types = {"scripted"}
+    missing = types - set(weights)
+    if missing:
+        raise TaskSuiteError(
+            f"{path}: task '{name}' weighted aggregation missing weights for graders: {sorted(missing)}")
+    parsed: dict[str, float] = {}
+    for key, value in weights.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+            raise TaskSuiteError(
+                f"{path}: task '{name}' weighted aggregation weight for '{key}' must be > 0: {value!r}")
+        parsed[str(key)] = float(value)
+    if sum(parsed.values()) <= 0:
+        raise TaskSuiteError(f"{path}: task '{name}' weighted aggregation weights must sum > 0")
+    return AggregationSpec(rule="weighted", weights=parsed)
 
 
 def load_task(path: str) -> Task:

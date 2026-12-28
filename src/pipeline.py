@@ -470,6 +470,9 @@ class Pipeline:
         target_override: str = "",
         cost_gate: bool = False,
         fail_on_regression: bool = True,
+        allow_suite_change: bool = False,
+        trace_backend: str = "local",
+        log_correlation: bool = False,
     ) -> dict:
         """Run the evaluation gate: deterministic task-suite trials + regression gating."""
         return await _run_gate_impl(
@@ -480,6 +483,9 @@ class Pipeline:
             target_override,
             cost_gate,
             fail_on_regression,
+            allow_suite_change=allow_suite_change,
+            trace_backend=trace_backend,
+            log_correlation=log_correlation,
         )
 
 # Exit codes per the gate contract: 0 pass/established, 1 regression, 2 infra
@@ -539,21 +545,49 @@ async def _run_gate_impl(
     target_override: str,
     cost_gate: bool,
     fail_on_regression: bool,
+    allow_suite_change: bool = False,
+    trace_backend: str = "local",
+    log_correlation: bool = False,
 ) -> dict:
     """Core gate orchestration. Kept as a free function so `Pipeline.run_gate`
     is a thin, discoverable method."""
+    import hashlib
+    import subprocess
+    from datetime import datetime, timezone
+    from urllib.parse import urlparse
+
     from src import stat_gate
     from src.cost_tracker import CostTracker
-    from src.graders import resolve_graders
+    from src.graders import combine_grade_results, resolve_graders
     from src.task_suite import load_suite
+    from src.trial_trace import LocalTraceExporter, build_trial_trace, prune_traces
 
     if not (5 <= n_trials <= 10):
         raise ValueError(f"--n must be between 5 and 10 (got {n_trials})")
+    if trace_backend not in ("local",):
+        raise ValueError(f"unknown trace backend {trace_backend!r} (only 'local' in Phase B)")
 
+    started_at = datetime.now(timezone.utc).isoformat()
     tasks = load_suite(suite_dir)
     judge_cfg = self.config.get("judge", {})
     rate_table = self.config.get("cost", {}).get("rate_table")
     tracker = CostTracker(rate_table=rate_table)
+
+    # Suite hash: sha256 over sorted task file bytes (path + content).
+    suite_hasher = hashlib.sha256()
+    for task in sorted(tasks, key=lambda t: t.path):
+        suite_hasher.update(task.path.encode("utf-8"))
+        try:
+            suite_hasher.update(Path(task.path).read_bytes())
+        except OSError:
+            suite_hasher.update(task.name.encode("utf-8"))
+    suite_hash = suite_hasher.hexdigest()
+
+    # Retention pruning on startup (task 5.3): set -> prune, None -> keep all.
+    try:
+        prune_traces(self.output_dir, self.config.get("trace", {}).get("retention_days"))
+    except Exception:
+        pass
 
     target_url = target_override or self.config.get("target", {}).get(
         "url", "http://localhost:8081"
@@ -570,43 +604,90 @@ async def _run_gate_impl(
     )
     await runner.start()
 
+    exporter = LocalTraceExporter(self.output_dir)
+    run_start = time.time()
+    monitor = None
+    if log_correlation:
+        from src.log_monitor import LogMonitor
+        logs_cfg = self.config.get("logs", {})
+        monitor = LogMonitor(
+            log_type=logs_cfg.get("type", "docker"),
+            docker_container=logs_cfg.get("docker_container"),
+            log_file=logs_cfg.get("log_file"),
+            journal_unit=logs_cfg.get("journal_unit"),
+            error_patterns=logs_cfg.get("error_patterns", ["ERROR", "Exception"]),
+        )
+
     task_entries: dict[str, dict] = {}
+    judge_states: set[str] = set()
     try:
         for task in tasks:
             trial_passed = 0
             trial_details: list[dict] = []
-            total_latency = 0.0
+            graders = resolve_graders(task.graders, judge_cfg=judge_cfg)
+            rule = getattr(task.aggregation, "rule", None) or "all"
+            max_cost = (task.cost_limits or {}).get("max_cost_usd") if task.cost_limits else None
             for trial in range(n_trials):
                 t0 = time.time()
                 result = await runner.run_form_tests(task.form, task.data, trial + 1)
-                total_latency += time.time() - t0
-
-                graders = resolve_graders(task.graders, judge_cfg=judge_cfg)
-                grade = graders[0].grade(result)
-                for g in graders[1:]:
-                    grade = g.grade(result)
-                trial_passed += int(grade.passed)
-                trial_details.append({
+                latency_s = time.time() - t0
+                results = [g.grade(result) for g in graders]
+                for r in results:
+                    if r.grader_type == "llm-judge" and r.state:
+                        judge_states.add(r.state)
+                combined = combine_grade_results(results, task.aggregation)
+                trial_passed += int(combined.passed)
+                tokens_in = tokens_out = llm_calls = 0
+                judge_result = None
+                for r in results:
+                    if r.grader_type == "llm-judge":
+                        judge_result = r
+                        usage = r.usage or {}
+                        if usage.get("available", True) and "tokens_in" in usage:
+                            tokens_in += int(usage.get("tokens_in", 0))
+                            tokens_out += int(usage.get("tokens_out", 0))
+                            llm_calls += 1
+                entry = tracker.record_trial_entry(
+                    task=task.name, trial=trial + 1,
+                    tokens_in=tokens_in, tokens_out=tokens_out,
+                    llm_calls=llm_calls, latency_s=latency_s,
+                    tool_calls=len(getattr(result, "steps", []) or []),
+                )
+                trace = build_trial_trace(
+                    task.name, trial + 1, result,
+                    judge_result=judge_result,
+                    started_at=datetime.fromtimestamp(t0, tz=timezone.utc).isoformat(),
+                )
+                trace_path = exporter.export(trace)
+                detail: dict[str, Any] = {
                     "trial": trial + 1,
-                    "passed": bool(grade.passed),
-                    "score": grade.score,
-                    "detail": grade.detail,
-                    "graders": [g.grader_type for g in graders],
-                })
-
-            used_judge = any(g == "llm-judge" for d in trial_details for g in d["graders"])
-            tokens_in = tokens_out = llm_calls = 0
-            if used_judge:
-                llm_calls = n_trials
-                tokens_in = n_trials * 400
-                tokens_out = n_trials * 80
-            tool_calls = n_trials  # one runner step-count per trial
-            cost = tracker.record_trial(
-                task=task.name, n_trials=n_trials,
-                tokens_in=tokens_in, tokens_out=tokens_out,
-                llm_calls=llm_calls, latency_s=total_latency, tool_calls=tool_calls,
-            )
-
+                    "passed": bool(combined.passed),
+                    "score": combined.score,
+                    "detail": combined.detail or (results[-1].detail if results else ""),
+                    "graders": [{
+                        "type": r.grader_type, "passed": r.passed, "score": r.score,
+                        "detail": r.detail, "state": r.state,
+                        "parse_ok": r.parse_ok, "usage": r.usage,
+                    } for r in results],
+                    "combined_rule": rule,
+                    "latency_s": latency_s,
+                    "tool_calls": len(getattr(result, "steps", []) or []),
+                    "estimated_cost_usd": entry["estimated_cost_usd"],
+                    "trace_path": trace_path,
+                }
+                if max_cost is not None:
+                    detail["cost_limit_exceeded"] = entry["estimated_cost_usd"] > float(max_cost)
+                trial_details.append(detail)
+                if monitor is not None:
+                    from src.log_monitor import TestEvent
+                    for step in getattr(result, "steps", []) or []:
+                        monitor.record_test_event(TestEvent(
+                            timestamp=getattr(step, "timestamp", t0),
+                            form_name=getattr(result, "form_name", task.form),
+                            variation=trial + 1,
+                            step=getattr(step, "step", ""), action=getattr(step, "action", ""),
+                            status=getattr(step, "status", ""),
+                        ))
             success_rate = stat_gate.trial_success_rate(trial_passed, n_trials)
             ci = stat_gate.wilson_ci(success_rate, n_trials)
             task_entries[task.name] = {
@@ -616,10 +697,30 @@ async def _run_gate_impl(
                 "n_passed": trial_passed,
                 "ci": list(ci),
                 "trials": trial_details,
-                "cost": cost,
+                "cost": tracker.per_task().get(task.name, {}),
             }
     finally:
         await runner.close()
+
+    if monitor is not None:
+        try:
+            monitor.log_events = monitor.collect_logs(run_start, time.time())
+        except Exception:
+            monitor.log_events = []
+        matches = []
+        for event in monitor.log_events:
+            import re as _re
+            span = event.message
+            for pattern in monitor.error_patterns:
+                m = _re.search(pattern, event.message)
+                if m:
+                    span = m.group(0)
+                    break
+            matches.append({"pattern": event.matched_pattern or "", "span": span,
+                            "timestamp": event.timestamp, "source": event.source})
+        for entry in task_entries.values():
+            for detail in entry["trials"]:
+                detail["log_matches"] = list(matches)
 
     baseline = stat_gate.load_baseline(baseline_path) if baseline_path else None
     baseline_tasks = baseline["tasks"] if baseline else None
@@ -639,18 +740,51 @@ async def _run_gate_impl(
         for task in tasks:
             limits = task.cost_limits or {}
             cost = task_entries[task.name]["cost"]
-            if limits.get("max_tokens_out") and cost["tokens_out"] > limits["max_tokens_out"]:
+            if limits.get("max_tokens_out") and cost.get("tokens_out", 0) > limits["max_tokens_out"]:
                 cost_breach = True
-            if limits.get("max_latency_s") and cost["latency_s"] > limits["max_latency_s"]:
+            if limits.get("max_latency_s") and cost.get("latency_s", 0.0) > limits["max_latency_s"]:
+                cost_breach = True
+            if any(t.get("cost_limit_exceeded") for t in task_entries[task.name]["trials"]):
                 cost_breach = True
 
+    # Provenance (FR-7, FR-8, design §2.3).
+    try:
+        git_sha = subprocess.run(
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True,
+            timeout=10, cwd=str(Path.cwd()),
+        ).stdout.strip() or "unknown"
+    except Exception:
+        git_sha = "unknown"
+    judge_base = judge_cfg.get("base_url", "") if isinstance(judge_cfg, dict) else ""
+    judge_host = urlparse(judge_base).hostname if judge_base else None
+    rubrics = sorted({str(e.get("rubric", "")) for t in tasks for e in (t.graders or []) if isinstance(e, dict) and e.get("type") == "llm-judge"})
+    provenance: dict[str, Any] = {
+        "started_at": started_at,
+        "git_sha": git_sha,
+        "model": "none",
+        "judge_model": judge_cfg.get("model", "none") if judge_base else "none",
+        "judge_host": judge_host,
+        "judge_prompt_hash": hashlib.sha256(
+            ("judge-prompt-template|" + "|".join(rubrics)).encode("utf-8")).hexdigest() if judge_base else None,
+        "judge_state": "unavailable" if "unavailable" in judge_states else ("configured" if judge_base else "not_configured"),
+        "suite_hash": suite_hash,
+        "n_trials": n_trials,
+        "seed": "none",
+    }
+    totals = tracker.run_totals()
     report = {
         "verdict": verdict,
         "n_trials": n_trials,
         "tasks": task_entries,
         "baseline_path": baseline_path,
-        "cost_totals": tracker.run_totals(),
+        "cost_totals": totals,
         "cost_breach": cost_breach,
+        "provenance": provenance,
+        "latency_percentiles": {
+            "p50_s": totals.get("latency_p50_s", 0.0),
+            "p95_s": totals.get("latency_p95_s", 0.0),
+        },
+        "trace_fallback": bool(exporter.fallback),
     }
     report_path = self.output_dir / "gate_report.json"
     Path(report_path).parent.mkdir(parents=True, exist_ok=True)
@@ -661,7 +795,7 @@ async def _run_gate_impl(
         json.dumps(tracker.to_cost_json(), indent=2, default=str), encoding="utf-8"
     )
     if comparison["established"] and baseline_path:
-        stat_gate.save_baseline(report, baseline_path)
+        stat_gate.save_baseline(report, baseline_path, allow_suite_change=allow_suite_change)
 
     if cost_breach and cost_gate:
         exit_code = EXIT_REGRESSION
