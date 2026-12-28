@@ -491,7 +491,7 @@ EXIT_INFRA = 2
 def _junit_xml(report: dict, n_trials: int) -> str:
     """Render a JUnit-XML gate report: one <testsuite> per task, one
     <testcase> per trial. Stdlib xml only."""
-    import xml.etree.ElementTree as ET
+    import xml.etree.ElementTree as ET  # build-only (no parse); parsing uses defusedxml in tests  # nosemgrep: python.lang.security.use-defused-xml.use-defused-xml
 
     suites = ET.Element("testsuites", {"name": "superApp-gate"})
     for name, entry in report["tasks"].items():
@@ -555,6 +555,26 @@ async def _run_gate_impl(
     rate_table = self.config.get("cost", {}).get("rate_table")
     tracker = CostTracker(rate_table=rate_table)
 
+    # EYWA-421: trace backend (off by default; local file always written).
+    from src.trace_backend import (
+        TraceConfig,
+        collect_provenance,
+        create_trace_emitter,
+        write_local_trace,
+    )
+
+    trace_cfg = TraceConfig.from_config(self.config, env=os.environ)
+    provenance = collect_provenance(suite_dir, judge_cfg=judge_cfg, n_trials=n_trials)
+    emitter = create_trace_emitter(trace_cfg, exporter=getattr(self, "_trace_exporter", None))
+    emitter.start_run(provenance, trace_cfg)
+    if trace_cfg.enabled:
+        try:
+            from src.trace_query import prune_traces
+
+            prune_traces(retention_days=trace_cfg.retention_days)
+        except Exception:
+            pass
+
     target_url = target_override or self.config.get("target", {}).get(
         "url", "http://localhost:8081"
     )
@@ -573,18 +593,23 @@ async def _run_gate_impl(
     task_entries: dict[str, dict] = {}
     try:
         for task in tasks:
+            emitter.start_task(task.name)
             trial_passed = 0
             trial_details: list[dict] = []
             total_latency = 0.0
             for trial in range(n_trials):
                 t0 = time.time()
-                result = await runner.run_form_tests(task.form, task.data, trial + 1)
-                total_latency += time.time() - t0
+                with emitter.trial_span(task.name, trial + 1) as _span_ctx:
+                    result = await runner.run_form_tests(task.form, task.data, trial + 1)
+                    trial_latency = time.time() - t0
+                    total_latency += trial_latency
 
-                graders = resolve_graders(task.graders, judge_cfg=judge_cfg)
-                grade = graders[0].grade(result)
-                for g in graders[1:]:
-                    grade = g.grade(result)
+                    graders = resolve_graders(task.graders, judge_cfg=judge_cfg)
+                    grade = graders[0].grade(result)
+                    for g in graders[1:]:
+                        grade = g.grade(result)
+                    _span_ctx.set_result(passed=bool(grade.passed), score=grade.score, latency_s=trial_latency)
+                emitter.cost_trial(task.name, trial + 1, latency_s=trial_latency, passed=bool(grade.passed))
                 trial_passed += int(grade.passed)
                 trial_details.append({
                     "trial": trial + 1,
@@ -618,6 +643,7 @@ async def _run_gate_impl(
                 "trials": trial_details,
                 "cost": cost,
             }
+            emitter.end_task(outcome={"success_rate": success_rate, "ci": list(ci)}, cost=cost)
     finally:
         await runner.close()
 
@@ -633,6 +659,8 @@ async def _run_gate_impl(
     for name, entry in comparison.get("tasks", {}).items():
         if name in task_entries:
             task_entries[name]["baseline_verdict"] = entry["verdict"]
+            if baseline:
+                emitter.baseline_compare(name, entry)
 
     cost_breach = False
     if cost_gate:
@@ -644,6 +672,18 @@ async def _run_gate_impl(
             if limits.get("max_latency_s") and cost["latency_s"] > limits["max_latency_s"]:
                 cost_breach = True
 
+    try:
+        emitter.end_run()
+    except Exception:
+        pass
+    try:
+        records_emitted = emitter.flush(trace_cfg.export_timeout_s)
+    except Exception:
+        records_emitted = 0
+    local_trace_path = write_local_trace(
+        self.output_dir, report={"verdict": verdict, "n_trials": n_trials, "tasks": task_entries},
+        provenance=provenance, trace_cfg=trace_cfg,
+    )
     report = {
         "verdict": verdict,
         "n_trials": n_trials,
@@ -651,6 +691,15 @@ async def _run_gate_impl(
         "baseline_path": baseline_path,
         "cost_totals": tracker.run_totals(),
         "cost_breach": cost_breach,
+        "trace_backend": {
+            "enabled": trace_cfg.enabled,
+            "status": emitter.status,
+            "endpoint": trace_cfg.endpoint,
+            "records_emitted": int(records_emitted),
+            "text_included": trace_cfg.include_text,
+            "retention_days": int(trace_cfg.retention_days),
+        },
+        "trace_local_path": str(local_trace_path),
     }
     report_path = self.output_dir / "gate_report.json"
     Path(report_path).parent.mkdir(parents=True, exist_ok=True)

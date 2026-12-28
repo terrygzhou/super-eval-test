@@ -30,6 +30,23 @@ services:
     networks:
       loop_factory_network:
 
+  phoenix:
+    image: ghcr.io/arize-ai/phoenix:latest  # v23.3.0 verified 2026-12-28; OTLP HTTP at :6006/v1/traces
+    container_name: superapp-phoenix
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6006:6006"
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+    volumes:
+      - phoenix_data:/app/.phoenix
+    environment:
+      - PHOENIX_HOST=0.0.0.0
+      - PHOENIX_ENABLE_AUTH=false
+
+volumes:
+  phoenix_data:
+
 networks:
   # No custom network — uses loop_factory's network directly
   loop_factory_network:

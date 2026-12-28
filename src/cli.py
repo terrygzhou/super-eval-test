@@ -406,6 +406,58 @@ def openhands_status() -> None:
         console.print("[red]OpenHands container not running[/red]")
 
 
+traces_app = typer.Typer(help="Query and prune gate traces (EYWA-421).")
+app.add_typer(traces_app, name="traces")
+
+
+@traces_app.command(name="query")
+def traces_query(
+    *,
+    task: str = typer.Option(..., "--task", help="Task name to query"),
+    since: str = typer.Option("", "--since", help="RFC3339 lower bound"),
+    until: str = typer.Option("", "--until", help="RFC3339 upper bound"),
+    run_id: str = typer.Option("", "--run-id", help="Run id filter"),
+    endpoint: str = typer.Option("", "--endpoint", help="Phoenix base URL (default: derived from trace.endpoint host, port 6006)"),
+) -> None:
+    """Query stored trial traces for a task (JSON)."""
+    import json as _json
+    from datetime import datetime as _dt
+
+    from src.trace_query import query_traces_by_task
+
+    def _parse(v: str):
+        return _dt.fromisoformat(v.replace("Z", "+00:00")) if v else None
+
+    try:
+        rows = query_traces_by_task(task, since=_parse(since), until=_parse(until), run_id=run_id or None, endpoint=endpoint or None)
+    except Exception as exc:
+        console.print(f"[red]Trace query error: {exc}[/red]")
+        raise SystemExit(2)
+    console.print(_json.dumps([{
+        "task": r.task, "trial": r.trial, "passed": r.passed, "score": r.score,
+        "started_at": r.started_at.isoformat(), "run_id": r.run_id, "attributes": r.attributes,
+    } for r in rows], indent=2, default=str))
+
+
+@traces_app.command(name="prune")
+def traces_prune(
+    *,
+    retention_days: int = typer.Option(90, "--retention-days", help="Delete traces older than this many days"),
+    endpoint: str = typer.Option("", "--endpoint", help="Phoenix base URL (default: derived from trace.endpoint host, port 6006)"),
+) -> None:
+    """Prune traces older than the retention period (JSON)."""
+    import json as _json
+
+    from src.trace_query import prune_traces
+
+    try:
+        deleted = prune_traces(retention_days=retention_days, endpoint=endpoint or None)
+    except Exception as exc:
+        console.print(f"[red]Trace prune error: {exc}[/red]")
+        raise SystemExit(2)
+    console.print(_json.dumps({"deleted": deleted, "retention_days": retention_days}, indent=2))
+
+
 def main() -> None:
     app()
 
