@@ -2,6 +2,9 @@
 
 Behaviour contract for cost and latency measurement in gate trials (US-2).
 IDs are stable: FR-3–FR-6; AC-3.1–AC-6.2. Full SRS: `docs/sdlc/EYWA-418-srs.md`.
+Phase B pin (design.md §2.2): with no rate table configured, cost is
+instrumented but unpriced — `estimated_cost_usd` is 0.0 and usage/latency are
+still recorded (AC-4.3).
 
 ## ADDED Requirements
 
@@ -36,6 +39,11 @@ summarise trial latency with p50 and p95 in addition to the total.
 
 - **WHEN** a gate run completes with a configured rate table
 - **THEN** each trial record carries its estimated cost
+
+#### Scenario: No rate table still instruments (AC-4.3)
+
+- **WHEN** a gate run completes with no rate table configured
+- **THEN** each trial record carries usage and latency, and `estimated_cost_usd` is 0.0 (instrumented, not priced)
 
 ### Requirement: Tool calls are actual step counts (FR-5)
 
