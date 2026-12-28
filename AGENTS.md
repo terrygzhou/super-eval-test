@@ -21,12 +21,13 @@ SuperApp is the **UAT node** in the external Loop Engineering Factory (LEF) self
 
 ```
 src/
-  cli.py            Typer CLI (entry point `superApp`; commands: run, analyze, generate, gate, openhands-start/stop/status)
+  cli.py            Typer CLI (entry point `superApp`; commands: run, analyze, generate, gate, mcp, openhands-start/stop/status)
   pipeline.py       Pipeline orchestrator (scripted | agent modes) + run_gate()
   source_analyzer.py  Phase 1: extracts form schemas, routes, validators from source (regex + pydantic)
   data_generator.py   Phase 2: LLM test data generation (OpenAI-compatible API), template fallback
   test_runner.py      Phase 3: Playwright (async) browser automation
   log_monitor.py      Phase 4: server log correlation (docker | file | journalctl)
+  mcp_server.py      Thin CLI-backed MCP server (stdio; `superApp mcp` / `superApp-mcp`): shells out to the CLI commands and returns their JSON outputs
   task_suite.py     Evaluation gate: load/validate curated tasks/*.yaml (fixed inputs, graders, cost limits)
   graders.py        Evaluation gate: deterministic ScriptedGrader + optional LlmJudgeGrader
   stat_gate.py      Evaluation gate: per-task success rate + 95% Wilson CI, baseline regression compare
@@ -42,6 +43,34 @@ config.example.yaml Config template (config.yaml is gitignored — copy from exa
 tools/mermaid-cli/  Local pnpm install of @mermaid-js/mermaid-cli (renders docs/diagrams/*.mmd → .svg)
 docs/diagrams/      Mermaid + Archify architecture diagrams
 ```
+
+## MCP
+
+`superApp` is CLI-only, but an agent can use it via a thin CLI-backed MCP
+server (stdio) in `src/mcp_server.py`: launch with `superApp mcp` or the
+`superApp-mcp` console script. The server shells out to the CLI commands and
+returns their JSON outputs. Client config (generic `mcpServers` JSON):
+
+```json
+{
+  "mcpServers": {
+    "superApp": {
+      "command": "superApp",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Tools: `analyze` (source analysis only), `generate` (test data from existing
+schemas), `run_pipeline_start` (start full pipeline as a background job),
+`gate_start` (start evaluation gate as a background job), `job_status` (poll a
+started job), `job_result` (fetch a completed job's JSON result),
+`traces_query` / `traces_prune` (query / prune stored run traces), and
+`openhands_status` / `openhands_start` / `openhands_stop` (check, start, or
+stop the OpenHands container). Long runs use the start/status/result job
+pattern, and each call gets its own output dir under
+`superApp_output/mcp-runs/` unless an output dir is specified explicitly.
 
 ## How to Build / Run / Test
 

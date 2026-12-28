@@ -101,6 +101,47 @@ superApp gate --target http://localhost:8081 \
 | `--config` / `-c` | none | Optional `config.yaml` (defaults to self-contained) |
 | `--llm-url` / `--llm-model` | `http://localhost:4001` / `muse-glimmer-1.5-30b` | LiteLLM proxy; used only by an optional LLM-judge grader |
 
+## MCP
+
+`superApp` is CLI-only, but an agent can use it via a thin CLI-backed MCP
+server (stdio). Launch it with `superApp mcp` or the `superApp-mcp` console
+script; the server (`src/mcp_server.py`) shells out to the CLI commands and
+returns their JSON outputs.
+
+Generic client config example:
+
+```json
+{
+  "mcpServers": {
+    "superApp": {
+      "command": "superApp",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+### Tools
+
+| Tool | Description |
+|---|---|
+| `analyze` | Run source analysis only: extract form schemas, routes, and validators from `--source`. |
+| `generate` | Generate test data from existing schemas (e.g. `data/schemas.json`). |
+| `run_pipeline_start` | Start the full pipeline (`superApp run`) as a background job and return its job id. |
+| `gate_start` | Start the evaluation gate (`superApp gate`) as a background job and return its job id. |
+| `job_status` | Check the status of a job started with `run_pipeline_start` or `gate_start`. |
+| `job_result` | Fetch the JSON result/output of a completed job. |
+| `traces_query` | Query stored run traces / results. |
+| `traces_prune` | Prune old stored traces / results. |
+| `openhands_status` | Check whether the OpenHands agent-server container is running and healthy. |
+| `openhands_start` | Start the OpenHands agent-server container. |
+| `openhands_stop` | Stop the OpenHands agent-server container. |
+
+Long runs use the start/status/result job pattern: start a pipeline or gate
+run, poll it with `job_status`, then fetch the outcome with `job_result`.
+Each call gets its own output dir under `superApp_output/mcp-runs/` unless an
+output dir is specified explicitly.
+
 ## Architecture
 
 ```mermaid
