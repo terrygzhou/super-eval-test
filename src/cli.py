@@ -10,7 +10,7 @@ from pathlib import Path
 import typer
 from rich.console import Console
 
-from .constants import DEFAULT_LLM_BASE_URL, DEFAULT_LLM_MODEL
+from .constants import DEFAULT_LLM_API_KEY, DEFAULT_LLM_BASE_URL, DEFAULT_LLM_MODEL
 
 console = Console()
 app = typer.Typer(
@@ -225,6 +225,10 @@ def generate(
     llm_model: str = _llm_model_option(
         "LLM model name",
     ),
+    llm_api_key: str = typer.Option(
+        DEFAULT_LLM_API_KEY, "--llm-api-key",
+        help="LLM API key (LiteLLM `super-test` virtual key by default)",
+    ),
     variations: int = typer.Option(
         3, "--variations", "-v",
     ),
@@ -246,6 +250,7 @@ def generate(
         gen = DataGenerator(
             llm_base_url=llm_url,
             model=llm_model,
+            api_key=llm_api_key,
             n_variations=variations,
         )
         try:

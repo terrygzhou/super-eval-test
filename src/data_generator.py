@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, Field
 
-from .constants import DEFAULT_LLM_BASE_URL, DEFAULT_LLM_MODEL
+from .constants import DEFAULT_LLM_API_KEY, DEFAULT_LLM_BASE_URL, DEFAULT_LLM_MODEL
 
 
 class TestRecord(BaseModel):
@@ -66,12 +66,17 @@ class DataGenerator:
         self,
         llm_base_url: str = DEFAULT_LLM_BASE_URL,
         model: str = DEFAULT_LLM_MODEL,
+        api_key: str = DEFAULT_LLM_API_KEY,
         n_variations: int = 3,
     ):
         self.llm_base_url = llm_base_url
         self.model = model
+        self.api_key = api_key
         self.n_variations = n_variations
-        self._client = httpx.AsyncClient(base_url=llm_base_url, timeout=120.0)
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        self._client = httpx.AsyncClient(
+            base_url=llm_base_url, timeout=120.0, headers=headers
+        )
 
     async def generate(self, schemas: list[dict]) -> TestDataset:
         """Generate test data from form schemas via LLM."""

@@ -14,6 +14,7 @@ from rich.console import Console
 from rich.table import Table
 
 from .constants import (
+    DEFAULT_LLM_API_KEY,
     DEFAULT_LLM_BASE_URL,
     DEFAULT_LLM_MODEL,
     DEFAULT_OPENHANDS_LLM_MODEL,
@@ -153,6 +154,7 @@ class Pipeline:
             timeout=self.agent_timeout,
             model=DEFAULT_OPENHANDS_LLM_MODEL,
             base_llm_url=DEFAULT_LLM_BASE_URL,
+            api_key=self.config.get("llm", {}).get("api_key", DEFAULT_LLM_API_KEY),
             auth_header=self.openhands_auth or None,
             use_existing_server=self.use_existing_server,
         )
@@ -344,6 +346,7 @@ class Pipeline:
         generator = DataGenerator(
             llm_base_url=llm_cfg.get("base_url", DEFAULT_LLM_BASE_URL),
             model=llm_cfg.get("model", DEFAULT_LLM_MODEL),
+            api_key=llm_cfg.get("api_key", DEFAULT_LLM_API_KEY),
             n_variations=n_variations,
         )
 

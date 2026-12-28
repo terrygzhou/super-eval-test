@@ -16,11 +16,12 @@ services:
       # Docker socket for sandbox spawning
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
-      # Use host.docker.internal to reach host-port-mapped services (sglang:8080)
+      # Use host.docker.internal to reach host-port-mapped services (LiteLLM :4001)
       # Container is on loop_factory_loop_factory_network (not openhands-network)
       # so host-gateway is the only path to the LLM on the host.
-      - LLM_BASE_URL=http://host.docker.internal:8080
-      - LLM_MODEL=Qwen3.6-27B
+      - LLM_BASE_URL=http://host.docker.internal:4001
+      - LLM_MODEL=muse-glimmer-1.5-30b
+      - LLM_API_KEY=sk-3bYdxBVRlcbHu4ZnaBVoZA
       - SANDBOX_USER_ID=${SANDBOX_USER_ID:-1000}
       - AGENT_SERVER_IMAGE_REPOSITORY=ghcr.io/openhands/agent-server
       - AGENT_SERVER_IMAGE_TAG=1.30.0-python

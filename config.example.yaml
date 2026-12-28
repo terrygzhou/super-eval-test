@@ -1,10 +1,12 @@
 # SuperApp Test Configuration
 
-# LLM endpoint for test data generation
+# LLM endpoint for test data generation — LiteLLM proxy (host port 4001).
+# `api_key` is the `super-test` virtual key (models: muse-glimmer-1.5-30b,
+# gemini-4-hydrogen); override via env / CLI --llm-url/--llm-model/--llm-api-key.
 llm:
-  base_url: "http://localhost:8080"
-  model: "Qwen3.6-27B"
-  api_key: "not-needed"  # local LLM
+  base_url: "http://localhost:4001"
+  model: "muse-glimmer-1.5-30b"
+  api_key: "sk-3bYdxBVRlcbHu4ZnaBVoZA"  # LiteLLM virtual key alias: super-test
 
 # Target web application
 target:
@@ -86,9 +88,9 @@ pipeline:
 # Judge: optional LLM grader. When this block is absent, the gate uses the
 # deterministic ScriptedGrader only (zero LLM calls).
 # judge:
-#   base_url: "http://localhost:8080"
-#   model: "Qwen3.6-27B"
-#   api_key: "not-needed"
+#   base_url: "http://localhost:4001"
+#   model: "muse-glimmer-1.5-30b"
+#   api_key: "sk-3bYdxBVRlcbHu4ZnaBVoZA"  # LiteLLM virtual key alias: super-test
 #   rubric: "Pass only if the form submission completed and the confirmation
 #            screen is visible. Fail on any error banner or empty validation."
 

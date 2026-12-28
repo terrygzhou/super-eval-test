@@ -12,7 +12,7 @@ from typing import Callable, Optional
 import httpx
 from rich.console import Console
 
-from .constants import DEFAULT_LLM_BASE_URL, DEFAULT_OPENHANDS_LLM_MODEL
+from .constants import DEFAULT_LLM_API_KEY, DEFAULT_LLM_BASE_URL, DEFAULT_OPENHANDS_LLM_MODEL
 
 console = Console()
 
@@ -38,6 +38,7 @@ class OpenHandsClient:
         timeout: int = 600,
         model: str = DEFAULT_OPENHANDS_LLM_MODEL,
         base_llm_url: str = DEFAULT_LLM_BASE_URL,
+        api_key: str = DEFAULT_LLM_API_KEY,
         auth_header: Optional[str] = None,
         use_existing_server: bool = False,
     ):
@@ -45,7 +46,8 @@ class OpenHandsClient:
         self.compose_file = compose_file
         self.timeout = timeout
         self.model = model
-        # vLLM serves at /v1/, litellm appends /chat/completions
+        self.api_key = api_key
+        # LiteLLM proxy serves OpenAI-style /v1/chat/completions
         self.base_llm_url = base_llm_url.rstrip("/") + "/v1"
         # Wire to an existing OpenHands Agent Server (e.g. openhands-canvas:43006)
         # instead of spawning SuperApp's own compose container.
@@ -150,7 +152,7 @@ class OpenHandsClient:
                 "llm": {
                     "model": self.model,
                     "base_url": self.base_llm_url,
-                    "api_key": "dummy",
+                    "api_key": self.api_key,
                 },
                 # OpenHands v1.30.0 tool names (from /api/tools/).
                 # Covers: shell, file I/O, glob/grep, directory listing.
