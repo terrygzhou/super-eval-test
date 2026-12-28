@@ -10,14 +10,17 @@ contract, N bounds, or `superApp gate` flag surface.
 
 - **Title:** `src/trace_backend.py`: config + provenance + local writer
 - **Done when:** `TraceConfig.from_config` parses the `trace:` block with env
-  overrides (env > config > default); `collect_provenance` returns git SHA,
-  suite hash, models, start time, N, seed-or-none; `write_local_trace` writes
-  `--output/traces/gate-<run_id>.json` from `task_entries` alone.
+  overrides (env > config > default), including `include_text` via
+  `SUPERAPP_TRACE_INCLUDE_TEXT` (parsed `1`/`true`/`yes`); `collect_provenance`
+  returns git SHA, suite hash, models, start time, N, seed-or-none;
+  `write_local_trace` writes `--output/traces/gate-<run_id>.json` from
+  `task_entries` alone, applying the same privacy gate as the spans
+  (allow-list + `include_text` gate, no API keys).
 - **Dependencies:** none (first task; run `openspec validate
   eywa-421-trace-backend` first — CLI not on PATH at design time).
 - **Test expectation:** unit tests for config defaults/precedence and
   provenance (fallback SHA `unknown`, seed `None`).
-- **TC IDs:** TC-US2-03, TC-US5-02, TC-US4-05
+- **TC IDs:** TC-US2-03, TC-US5-02, TC-US4-01
 - **Owner:** Chief Engineer
 
 ## T2 — TraceEmitter (NoOp + OTel) and report fields
@@ -40,7 +43,8 @@ contract, N bounds, or `superApp gate` flag surface.
   `cost.trial`; allow-listed attributes; text opt-in recorded.
 - **Done when:** one task span per task, one trial span per trial in order,
   `baseline.compare` only when a baseline loaded, cost record on task span,
-  `trace.text_included` + source on run span; trial loop logic unchanged.
+  `trace.text_included` + source on run span (including an
+  env-source case via `SUPERAPP_TRACE_INCLUDE_TEXT`); trial loop logic unchanged.
 - **Dependencies:** T1, T2
 - **Test expectation:** `test_run_trace_hierarchy_and_provenance`,
   `test_no_text_by_default`, `test_text_opt_in_recorded`,
@@ -68,9 +72,11 @@ contract, N bounds, or `superApp gate` flag surface.
 - **Title:** `src/trace_query.py`: `TraceStore` protocol, `PhoenixTraceStore`
   (httpx), `InMemoryTraceStore`, `query_traces_by_task`, `query_verdicts`;
   `superApp traces query` CLI.
-- **Done when:** query by task + time range returns only matches; verdicts
-  query returns verdict + per-task results with no file read; Phoenix REST
-  paths pinned against the T4 image.
+- **Done when:** query by task + time range returns only matches, with a
+  `run_id` filter closing FR-4 "by run"; verdicts query returns verdict +
+  per-task results with no file read; Phoenix REST paths pinned against the
+  T4 image, and the query-endpoint derivation pinned (host from
+  `trace.endpoint`, port 6006 for UI/REST).
 - **Dependencies:** T3 (span shapes), T4
 - **Test expectation:** `test_query_by_task_and_time`,
   `test_reflect_reads_verdicts_from_store`.
@@ -81,8 +87,9 @@ contract, N bounds, or `superApp gate` flag surface.
 
 - **Title:** `prune_traces(retention_days, now=None, store=None)`; `superApp
   traces prune` CLI; best-effort prune at gate start (bounded, swallowed).
-- **Done when:** default 90 days, config-only override; injectable clock;
-  explicit CLI and gate-start triggers both delete only pre-cutoff traces.
+- **Done when:** default 90 days (Phase B default, not Terry's Q1 answer —
+  Terry to flip), config-only override; injectable clock; explicit CLI and
+  gate-start triggers both delete only pre-cutoff traces.
 - **Dependencies:** T5
 - **Test expectation:** `test_retention_expiry` (fixed clock, InMemory store).
 - **TC IDs:** TC-US4-03, TC-US4-05
@@ -106,7 +113,10 @@ contract, N bounds, or `superApp gate` flag surface.
   AC-6.2, AC-11.2) against real Phoenix; re-state the pytest baseline from
   the merged EYWA-418 head (do not copy the SRS's 108 — CE 7).
 - **Done when:** `pytest` green including `tests/test_eywa421.py`; demo
-  records pasted in the BUILD handoff; baseline count recorded in the handoff.
+  records (incl. one Phoenix-UI screenshot) pasted in the BUILD handoff;
+  baseline re-stated from the merged head (57 collected at `a1e9b0b`, not
+  the SRS's 108); AC-10.2 stated as the task-span/trial-span split, not a
+  per-trial token breakdown; dt-kb citation for the gate recorded.
 - **Dependencies:** T1–T7
 - **Test expectation:** all 20 TCs in `test-cases.md` executed; Status set
   from actual runs only.

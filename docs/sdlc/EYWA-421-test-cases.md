@@ -159,7 +159,7 @@ integration tests; demos run against a real Phoenix container.
 2. When a developer queries by task and time range
 3. Then only matching trial traces are returned, without parsing local files
 
-**Expected result:** Returned set equals exactly the seeded trials for that task in range; no local trace file is opened (assert via store-only call).
+**Expected result:** Returned set equals exactly the seeded trials for that task in range; no local trace file is opened (assert via store-only call). The `run_id` filter returns only that run's trials (FR-4 "by run").
 
 **Evidence:** `tests/test_eywa421.py` — `test_query_by_task_and_time`; demo record (AC-4.2) against real Phoenix in VERIFY
 
@@ -345,7 +345,7 @@ integration tests; demos run against a real Phoenix container.
 2. When a gate run stores traces
 3. Then no full prompt or output text is stored; only metadata and attributes are
 
-**Expected result:** No `prompt_text` / `output_text` attributes on any recorded span; `trace.text_included == false` on the run span.
+**Expected result:** No `prompt_text` / `output_text` attributes on any recorded span; `trace.text_included == false` on the run span. The local trace file likewise contains no prompt/output text or API-key text by default (same privacy gate, §3.1).
 
 **Evidence:** `tests/test_eywa421.py` — `test_no_text_by_default`
 
@@ -363,7 +363,7 @@ integration tests; demos run against a real Phoenix container.
 
 **Priority:** Must
 
-**Preconditions:** `trace.include_text: true` via config; fixture with prompt/output text.
+**Preconditions:** `trace.include_text: true` via config, and separately via `SUPERAPP_TRACE_INCLUDE_TEXT=true` (env > config); fixture with prompt/output text.
 
 **Steps (Given / When / Then):**
 
@@ -371,7 +371,7 @@ integration tests; demos run against a real Phoenix container.
 2. When a gate run stores traces
 3. Then prompt/output text is stored and the run records that it was enabled
 
-**Expected result:** Text attributes present on trial spans; run span records `trace.text_included == true` and `trace.text_inclusion_source == "config"`.
+**Expected result:** Text attributes present on trial spans; run span records `trace.text_included == true` and `trace.text_inclusion_source == "config"` (config case) or `"env"` (env case, which wins over config).
 
 **Evidence:** `tests/test_eywa421.py` — `test_text_opt_in_recorded`
 

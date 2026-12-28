@@ -26,7 +26,8 @@ unqualified):** Phoenix is **ELv2** (not Apache/MIT) — free self-host, but may
 not be offered as a hosted/managed service with a substantial feature set.
 Fine for the internal gate; a future "Phoenix as a service" offer needs its
 own decision. This is a Phase B lock-in, stated now so it is not discovered
-late (SPEC REVIEW: SAFETY 1, LEGAL 7).
+late (SPEC REVIEW: SAFETY 1, LEGAL 7). Promote this to a standalone
+ADR at the gate audit (EA finding 4); until then this ADR-lite is the record.
 
 ### 1.2 Traceability: US → FR/AC → HLD → LLD → task → TC
 
@@ -137,16 +138,29 @@ Multi-tenant isolation / RBAC is **deferred to BUILD+** — see §2.8.
   default. Text appears only when `trace.include_text: true`, and the run
   span then records `trace.text_included=true` plus
   `trace.text_inclusion_source` (`config` / `env` / `default`) — who/when via
-  the run's provenance timestamp (SPEC REVIEW: SAFETY 3, 6; LEGAL 2).
+  the run's provenance timestamp (SPEC REVIEW: SAFETY 3, 6; LEGAL 2). The `env`
+  source is `SUPERAPP_TRACE_INCLUDE_TEXT` (parsed `1`/`true`/`yes`, case-insensitive;
+  precedence env > config > default, as for the LEF ids). The same gate applies
+  to the local trace file (see §3.1): it gets the allow-list, the `include_text`
+  gate, and the no-API-keys rule — it is retention-exempt, so text there would
+  never prune. The allow-list + text opt-in serve the Privacy Act 1988 (Cth) / APPs
+  data-residency posture (LEGAL design finding).
 - **Residency = endpoint config.** Default is localhost; pointing the
-  endpoint elsewhere is the explicit residency decision (FR-11, NFR-3).
+  endpoint elsewhere is an explicit operator decision, not a silent default
+  (FR-11, NFR-3). Phase B contract: plain `http://` OTLP, no headers/auth option
+  in `TraceConfig` — a non-localhost endpoint that needs https/headers is an
+  explicit operator choice recorded in their config, to be promoted to config
+  keys only when a second destination appears.
 - **Retention default: 90 days** (Phase B default, config-only override via
-  `trace.retention_days`; Terry can flip it without code — answers Q1
-  pragmatically without re-gating; recorded here as the Phase B lock-in).
+  `trace.retention_days`; Terry can flip it without code. This is a Phase B
+  default, **not** Terry's Q1 answer (his `approved` predated Phase B and
+  stated no number) — treat 90 days as the default for Terry to flip at the
+  gate audit.
   Enforced by `prune_traces()` — explicit `superApp traces prune` plus a
   best-effort prune at gate start. Local files are **exempt**: they live
   only under `--output` (gitignored) and are the operator's record, not the
-  shared store (LEGAL 4).
+  shared store (LEGAL 4). Accepted risk:
+   local files have no auto-expiry until the operator prunes/deletes `--output`.
 - **Cost:** report gains `trace_backend.records_emitted` (count) — AC-10.1
   picks **count** (not "count and/or size"; QA 5). Per-trial cost attributes
   (tokens, LLM calls, latency, estimated $) stay in `cost.json` and on task
@@ -197,7 +211,7 @@ until a second tenant appears (SAFETY 2).
 class TraceConfig:
     enabled: bool = False                 # trace.enabled
     endpoint: str = "http://localhost:4318"  # OTLP/HTTP; trace.endpoint
-    include_text: bool = False            # trace.include_text
+    include_text: bool = False            # trace.include_text / SUPERAPP_TRACE_INCLUDE_TEXT (env > config > default)
     retention_days: int = 90              # trace.retention_days
     export_timeout_s: float = 2.0         # trace.export_timeout_s
     lef_cycle_id: str | None = None       # trace.lef_cycle_id / SUPERAPP_LEF_CYCLE_ID
@@ -240,7 +254,11 @@ trace_cfg, run_id) -> Path` writes
 `--output/traces/gate-<run_id>.json` (run_id = UTC timestamp + sha256[:8] of
 provenance) containing the same hierarchy as the spans, built from
 `task_entries` — independent of the emitter, so it is complete when the
-backend is absent, slow, or disabled (FR-5, AC-5.1, AC-5.2).
+backend is absent, slow, or disabled (FR-5, AC-5.1, AC-5.2). The writer
+applies the **same privacy gate as the spans**: allow-listed fields only,
+form values / prompt-output text only when `include_text` is on, no API keys
+ever (FR-8, AC-8.1). Without this, the retention-exempt local file could
+store text the spans omit.
 
 ### 3.2 Gate wiring in `src/pipeline.py::_run_gate_impl`
 
@@ -278,24 +296,26 @@ class VerdictView: task: str; verdict: str; success_rate: float;
                    started_at: datetime; cycle_id: str | None
 
 class TraceStore(Protocol):
-    def query_spans(self, *, task: str, since: datetime | None, until: datetime | None) -> list[TrialTraceView]: ...
+    def query_spans(self, *, task: str, since: datetime | None, until: datetime | None, run_id: str | None = None) -> list[TrialTraceView]: ...  # run_id closes FR-4 "by run" (EA finding 1)
     def delete_before(self, cutoff: datetime) -> int: ...  # returns deleted count
 
 class PhoenixTraceStore(TraceStore): ...  # httpx; REST paths pinned at BUILD
                                          # against the chosen image (Task 5)
 class InMemoryTraceStore(TraceStore): ... # tests only; injectable clock
 
-def query_traces_by_task(task, *, since=None, until=None, store=None) -> list[TrialTraceView]: ...
-def query_verdicts(task, *, since=None, until=None, store=None) -> list[VerdictView]: ...
+def query_traces_by_task(task, *, since=None, until=None, run_id=None, store=None) -> list[TrialTraceView]: ...
+def query_verdicts(task, *, since=None, until=None, run_id=None, store=None) -> list[VerdictView]: ...
 def prune_traces(*, retention_days: int, now: datetime | None = None, store=None) -> int:
     """Delete-before now - retention_days. `now` injectable (QA 3);
     gate-start prune passes no `now`; tests pass a fixed one."""
 ```
 
 CLI: `superApp traces query --task <name> [--since <RFC3339>] [--until
-<RFC3339>] [--endpoint <phoenix-base-url>]` and `superApp traces prune
+<RFC3339>] [--run-id <id>] [--endpoint <phoenix-base-url>]` and `superApp traces prune
 [--retention-days N] [--endpoint ...]`, both printing JSON. Default endpoint
-derives from `trace.endpoint` origin (localhost:6006 UI/REST). No gate flags.
+derivation (pinned, T5): take the host from `trace.endpoint` and use port
+**6006** for the Phoenix UI/REST base (e.g. `http://localhost:4318` → `http://localhost:6006`).
+No gate flags.
 
 ### 3.5 Data model / schema
 
@@ -311,7 +331,7 @@ hierarchy + provenance + report task entries) and the additive
 # trace:
 #   enabled: false
 #   endpoint: "http://localhost:4318"
-#   include_text: false
+#   include_text: false            # or SUPERAPP_TRACE_INCLUDE_TEXT (env > config > default)
 #   retention_days: 90
 #   export_timeout_s: 2.0
 #   lef_cycle_id: ""        # or SUPERAPP_LEF_CYCLE_ID
@@ -332,7 +352,9 @@ hierarchy + provenance + report task entries) and the additive
 
 Localhost-only binds; no auth in Phase B (single-operator, explicit
 constraint — RBAC deferred, SAFETY 5); allow-listed attributes only; no
-secrets in spans; text inclusion is config/env-sourced and recorded.
+secrets in spans; text inclusion is config/env-sourced (`SUPERAPP_TRACE_INCLUDE_TEXT`)
+and recorded. Non-localhost endpoints are explicit operator decisions
+(plain `http://` in Phase B; see §2.6).
 
 ### 3.9 Diagrams (LLD)
 
@@ -361,8 +383,9 @@ flowchart TD
 `StubOTLPExporter` (records spans; `delay_ms`, `fail_after_n`), fixed clock,
 `InMemoryTraceStore`, stub suite + stub runner (no live LLM/Phoenix for unit
 tests). Demo records (VERIFY): AC-4.2, AC-5.1, AC-6.2, AC-11.2 against a
-real Phoenix container. Full TC list in `test-cases.md`; every task cites
-its TC IDs.
+real Phoenix container, plus one Phoenix-UI screenshot of the emitted run
+as visual-truth evidence (Design finding). Full TC list in `test-cases.md`;
+every task cites its TC IDs.
 
 ## 4. Task plan (summary — full plan in `tasks.md`)
 
@@ -380,3 +403,7 @@ image tag — BUILD verifies, no Terry decision) and T8 demo record.
 - Collector insertion — only if a second destination appears (§2.2).
 - RBAC / multi-tenant isolation — single-operator Phase B (§2.5).
 - `openspec validate` — CLI not on PATH; Task 1 first step.
+- Standalone ADR for the Type-1 (b) / ELv2 decision — ADR-lite in §1.1
+  until the gate audit promotes it.
+- dt-kb citation for the gate — `kbsearch.sh` was unreadable in this
+  worktree (Permission denied); still outstanding, gather at the gate audit.
