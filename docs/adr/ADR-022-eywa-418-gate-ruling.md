@@ -71,3 +71,13 @@ process ruling, not a style choice.
   *before* the gate, so the exception path is the exception, not the norm.
 - If the KB stays unavailable, the EA gate should escalate early (as here)
   rather than approve without a citation.
+
+## Addendum (EYWA-420, 2026-12-28)
+
+Terry directed dt-kb to reference the digital-twins MCP instead of its
+old backend. `tools/dt-kb/kbsearch.sh` (same CLI: `kbsearch.sh "<query>"
+[limit]`) now posts `kb_search` to `http://127.0.0.1:8770/mcp` with the
+adjacent `ea-svc-token` as a Bearer token; install notes are in
+`tools/dt-kb/README.md`. The remaining follow-up from above is the
+one-time install into `~/.config/dt-kb/` (mode 700, `nobody`-owned, so
+agent runtimes can't write it directly) plus setting points on cards.
