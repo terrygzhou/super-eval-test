@@ -87,26 +87,26 @@ class TestNoHardcodedSourceDefault:
             "pipeline.py must not hardcode the LEF loop_factory workspace path"
         )
 
-    def test_run_requires_source_root(self):
+    def test_run_requires_source_root(self, tmp_path):
         """Pipeline.run() must raise SystemExit when no source root is
         configured or passed — it must not fall back to a default path."""
         from src.pipeline import Pipeline
 
-        p = Pipeline(output_dir=str(Path("/tmp").absolute() / "suet-test-out"))
+        p = Pipeline(output_dir=str(tmp_path / "suet-test-out"))
         with pytest.raises(SystemExit):
             import asyncio
             asyncio.run(p.run())
 
-    def test_phase1_analyze_requires_source_root(self):
+    def test_phase1_analyze_requires_source_root(self, tmp_path):
         """phase1_analyze() with no source anywhere must raise SystemExit."""
         from src.pipeline import Pipeline
 
-        p = Pipeline(output_dir=str(Path("/tmp").absolute() / "suet-test-out"))
+        p = Pipeline(output_dir=str(tmp_path / "suet-test-out"))
         with pytest.raises(SystemExit):
             import asyncio
             asyncio.run(p.phase1_analyze())
 
-    def test_explicit_source_root_accepted(self):
+    def test_explicit_source_root_accepted(self, tmp_path):
         """When a source root IS provided, phase1_analyze must not raise
         SystemExit at the guard — it should reach analysis and return.
         (Running against src/ finds 0 forms, which is fine; the point is
@@ -114,7 +114,7 @@ class TestNoHardcodedSourceDefault:
         from src.pipeline import Pipeline
         import asyncio
 
-        out_dir = "/tmp/suet-test-out"
+        out_dir = str(tmp_path / "suet-test-out")
         p = Pipeline(
             output_dir=out_dir,
             source_root=str(PROJECT_ROOT / "src"),

@@ -141,6 +141,10 @@ class SourceAnalyzer:
         """Glob but skip virtualenv, node_modules, cache dirs."""
         results: list[Path] = []
         for p in self.source_root.glob(pattern):
+            # Skip symlinks: a link inside the tree could point outside it
+            # and leak files from elsewhere on disk into the analysis.
+            if p.is_symlink():
+                continue
             # Check if any parent component is in skip list
             parts = p.relative_to(self.source_root).parts
             if not any(part in self.SKIP_DIRS for part in parts):

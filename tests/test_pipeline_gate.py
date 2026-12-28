@@ -93,7 +93,7 @@ def test_run_gate_suite_error_is_infra(suite, tmp_path):
 
 
 def test_run_gate_junit_wellformed(suite, tmp_path):
-    import xml.etree.ElementTree as ET
+    from defusedxml import ElementTree as ET  # XXE-safe (Bandit B314)
     p = Pipeline(output_dir=str(tmp_path / "out"), target_url="http://x",
                  source_root=".", mode="scripted")
     asyncio.run(p.run_gate(suite_dir=suite, n_trials=5,
