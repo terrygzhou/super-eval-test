@@ -21,14 +21,21 @@ SuperApp is the **UAT node** in the external Loop Engineering Factory (LEF) self
 
 ```
 src/
-  cli.py            Typer CLI (entry point `superApp`; commands: run, analyze, generate, openhands-start/stop/status)
-  pipeline.py       Pipeline orchestrator (scripted | agent modes)
+  cli.py            Typer CLI (entry point `superApp`; commands: run, analyze, generate, gate, openhands-start/stop/status)
+  pipeline.py       Pipeline orchestrator (scripted | agent modes) + run_gate()
   source_analyzer.py  Phase 1: extracts form schemas, routes, validators from source (regex + pydantic)
   data_generator.py   Phase 2: LLM test data generation (OpenAI-compatible API), template fallback
   test_runner.py      Phase 3: Playwright (async) browser automation
   log_monitor.py      Phase 4: server log correlation (docker | file | journalctl)
+  task_suite.py     Evaluation gate: load/validate curated tasks/*.yaml (fixed inputs, graders, cost limits)
+  graders.py        Evaluation gate: deterministic ScriptedGrader + optional LlmJudgeGrader
+  stat_gate.py      Evaluation gate: per-task success rate + 95% Wilson CI, baseline regression compare
+  cost_tracker.py   Evaluation gate: per-task token/latency/cost capture
   openhands_client.py OpenHands Agent Server REST client (httpx, polls conversation events)
   constants.py      Shared defaults (LLM URL/model)
+tasks/               Curated gate task suite (YAML task files — data, not code)
+tests/               pytest suite (57 tests: test_cli_gate, test_cost_tracker, test_fixes, test_graders, test_pipeline_gate, test_stat_gate, test_task_suite)
+openspec/changes/add-eval-gate/  Design for `superApp gate` (proposal.md, design.md, specs/, tasks.md)
 compose.yaml        OpenHands Agent Server container (image ghcr.io/openhands/agent-server:1.30.0-python)
 run_test.sh         Automated setup+run script; all settings overridable via SUPERAPP_* env vars
 config.example.yaml Config template (config.yaml is gitignored — copy from example)
@@ -42,13 +49,19 @@ docs/diagrams/      Mermaid + Archify architecture diagrams
 pip install -e .        # must re-run after pulls — resolves the `superApp` entry point
 superApp run --target http://localhost:8081 --source /path/to/source   # full pipeline
 superApp run --source /path/to/source --dry-run                         # analysis only
+superApp gate --target http://localhost:8081                            # evaluation gate: establish a baseline
+superApp gate --target http://localhost:8081 --baseline ./superApp_output/gate_report.json  # regression-gate vs. baseline
+pip install -e .[dev]   # pytest + pytest-asyncio
+pytest                  # 57 tests in tests/
 playwright install       # only needed for scripted mode
 docker compose -f compose.yaml up -d   # only needed for agent mode
 curl -s http://localhost:3005/health   # verify OpenHands is healthy
 ./run_test.sh            # automated setup + run (SUPERAPP_* env overrides)
 ```
 
-No test suite is currently present. `pyproject.toml` declares optional `dev` deps (`pytest`, `pytest-asyncio`), and CodeGraph reports no covering tests for any pipeline symbol. If you add tests, put them where pytest discovers them and run with `pytest`.
+The test suite is in `tests/` (57 tests). `pyproject.toml` declares the optional `dev` deps (`pytest>=8.3`, `pytest-asyncio>=0.24`); run with `pytest` after `pip install -e .[dev]`. New tests go in `tests/` where pytest discovers them.
+
+The evaluation gate (`superApp gate`, `src/cli.py` `gate()`) wraps the deterministic scripted runner in N trials per curated `tasks/*.yaml` task (default 7, enforced 5–10), grades each trial (`src/graders.py`), gates on 95% Wilson-CI non-overlap vs. a prior baseline (`src/stat_gate.py`), and tracks cost/latency (`src/cost_tracker.py`). Exit codes: `0` pass, `1` regression, `2` infra. Outputs land in the `--output` dir (default `./superApp_output`): `gate_report.{json,md,xml}` + `cost.json`. Design: `openspec/changes/add-eval-gate/`.
 
 ## Conventions & Architecture Notes
 
@@ -59,6 +72,7 @@ No test suite is currently present. `pyproject.toml` declares optional `dev` dep
 - **Docker networking**: `compose.yaml` joins the *external* network `loop_factory_loop_factory_network` (shared with LEF's BUILD subgraph) and sets `extra_hosts: host.docker.internal:host-gateway`. Target URLs for agent mode must use `http://host.docker.internal:<port>` so the in-sandbox agent can reach host services.
 - **Data flow / artifacts** (written under the `--output` dir, default `./superApp_output`):
   - `data/schemas.json` (phase 1) → `data/test_data.json` (phase 2) → `data/test_results.json` (phase 3) → `logs/correlation_report.json` (phase 4); `artifacts/` for screenshots/DOM; `agent_report.json` in agent mode.
+  - Gate mode: `gate_report.json` (machine-readable verdict, reused as the next `--baseline`) + `gate_report.md` + `gate_report.xml` (JUnit) + `cost.json`.
 - Git URLs passed to `--source` are cloned into `<output>/source/` automatically (see `resolve_source` in `cli.py`).
 - `workspace/` is the host dir mounted into the OpenHands container as `/opt/workspace_base`. Crashed runs can leave **root-owned** files there; cleanup may need `sudo rm -rf workspace/source workspace/artifacts`.
 

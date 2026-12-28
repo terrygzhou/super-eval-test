@@ -12,6 +12,7 @@
 - **Git-URL source**: `--source https://…` or `git@…` clones into `<output>/source/` automatically
 - **LLM-powered generation**: Uses any OpenAI-compatible model (default: `Qwen3.6-27B` on `localhost:8080`), with deterministic template fallback when the LLM is unreachable
 - **Structured output**: JSON results with timestamps, test data, and server log correlation
+- **Evaluation gate**: `superApp gate` runs a curated, versioned task suite (`tasks/`) through repeated deterministic trials, grades each trial, and regression-gates the result against a prior baseline using 95% Wilson confidence intervals — CI-native exit codes (0 pass / 1 regression / 2 infra) and JSON/Markdown/JUnit reports
 - **Loop Engineering Factory integration**: SuperApp is the UAT node inside LEF's self-improving loop — LEF shells out to `superApp run` and the two systems share one OpenHands agent-server and LLM endpoint
 
 ## Quick Start
@@ -37,6 +38,10 @@ superApp generate --schemas data/schemas.json
 
 # Automated setup + run (sets env defaults, starts OpenHands, runs pipeline)
 ./run_test.sh
+
+# Evaluation gate (task-suite trials + regression gating)
+superApp gate --target http://localhost:8081            # establish a baseline
+superApp gate --target http://localhost:8081 --baseline ./superApp_output/gate_report.json
 ```
 
 ## CLI Reference
@@ -59,6 +64,13 @@ superApp run \
 superApp openhands-start   # Start container on port 3005
 superApp openhands-stop    # Stop container
 superApp openhands-status  # Check status
+
+# Evaluation gate (see "Evaluation Gate" below)
+superApp gate --target http://localhost:8081 \
+  --suite tasks \
+  --n 7 \
+  --baseline ./superApp_output/gate_report.json \
+  --output ./superApp_output
 ```
 
 | Option | Default | Notes |
@@ -73,6 +85,21 @@ superApp openhands-status  # Check status
 | `--mode` | `scripted` | `scripted` \| `agent` |
 | `--agent-workspace` | empty | Host dir mounted into the OpenHands container (agent mode) |
 | `--agent-timeout` | 600 | Agent timeout in seconds |
+
+`superApp gate` options:
+
+| Option | Default | Notes |
+|---|---|---|
+| `--target` / `-t` | — | URL of the target webapp to gate against |
+| `--source` / `-s` | — | Local path or git URL (optional; the gate uses the task suite, not the analyzer) |
+| `--suite` | `tasks` | Directory of task YAML files |
+| `--n` | 7 | Trials per task (enforced 5–10) |
+| `--baseline` | none | Prior `gate_report.json` to compare against; omit to establish a baseline |
+| `--fail-on-regression/--no-fail-on-regression` | on | Exit 1 when a significant regression vs. baseline is detected |
+| `--cost-gate` | off | Treat a cost-limit breach as a gate failure |
+| `--output` / `-o` | `./superApp_output` | Report directory (`gate_report.{json,md,xml}`, `cost.json`) |
+| `--config` / `-c` | none | Optional `config.yaml` (defaults to self-contained) |
+| `--llm-url` / `--llm-model` | `http://localhost:8080` / `Qwen3.6-27B` | Used only by an optional LLM-judge grader |
 
 ## Architecture
 
@@ -100,6 +127,13 @@ graph LR
         CONV["3 Conversations<br/>1. Analyze → schemas<br/>2. Test → results<br/>3. Report → JSON/MD"]
     end
 
+    subgraph GATE["Evaluation Gate (superApp gate)"]
+        SUITE["task_suite.py<br/>Load/validate tasks/*.yaml"]
+        GRADERS["graders.py<br/>Scripted + LLM-judge grading"]
+        STAT["stat_gate.py<br/>Wilson CI + baseline compare"]
+        COST["cost_tracker.py<br/>Cost / latency capture"]
+    end
+
     subgraph EXT["External Systems"]
         LLM["LLM Endpoint<br/>(vLLM / OpenAI)"]
         BROWSER["Playwright<br/>Chromium"]
@@ -109,6 +143,15 @@ graph LR
 
     USER -->|"superApp run"| CLI_CLI
     CLI_CLI -->|"delegates"| PIPE
+
+    USER -->|"superApp gate"| CLI_CLI
+    CLI_CLI -->|"gate"| SUITE
+    SUITE -->|"N trials / task"| P3
+    P3 -->|"trials"| GRADERS
+    GRADERS -->|"pass rates"| STAT
+    GRADERS -->|"tokens / latency"| COST
+    STAT -->|"gate_report.{json,md,xml}"| USER
+    COST -->|"cost.json"| USER
 
     PIPE -->|"mode=scripted"| P1
     P1 --> P2
@@ -148,6 +191,36 @@ Delegates to OpenHands Agent Server via 3 sequential conversations sharing one w
 2. **Test** — AI writes and runs Playwright tests
 3. **Report** — AI compiles structured results
 
+### Evaluation Gate
+
+`superApp gate` is a regression-gating layer on top of the deterministic
+scripted runner (`test_runner` + `log_monitor`; no LLM data generation, no
+OpenHands). Design: [`openspec/changes/add-eval-gate/`](openspec/changes/add-eval-gate/)
+(`design.md`, `proposal.md`, `specs/`).
+
+- **Input** — a curated, versioned task suite in [`tasks/`](tasks/) (`*.yaml`).
+  Each task is *data, not code*: a fixed form + fixed inputs, with optional
+  graders and cost limits. Tasks never generate their own inputs, so gate runs
+  stay comparable across model/prompt changes. Loaded/validated by
+  `src/task_suite.py`.
+- **Trials** — each task runs N trials (default 7, enforced 5–10) through the
+  deterministic runner. Every trial is graded by `src/graders.py`: a
+  deterministic `ScriptedGrader` (runner steps + error indicators) or an
+  optional `LlmJudgeGrader` on a separate judge endpoint.
+- **Statistics** — `src/stat_gate.py` computes per-task success rates with 95%
+  Wilson confidence intervals and only flags a regression when the interval
+  does *not* overlap the baseline's — single-run noise doesn't fail the gate.
+- **Cost** — `src/cost_tracker.py` records per-task tokens, LLM calls,
+  wall-clock latency, and estimated USD cost (from a configurable rate table).
+- **Exit codes** — `0` pass / baseline established, `1` regression (or cost
+  breach with `--cost-gate`), `2` infra error (missing/empty suite, runner
+  failure). Pass `--baseline <prior gate_report.json>` to compare; omit it to
+  establish a baseline.
+- **Outputs** (under `--output`, default `./superApp_output`):
+  `gate_report.json` (machine-readable, reusable as the next `--baseline`),
+  `gate_report.md` (human-readable), `gate_report.xml` (JUnit), and
+  `cost.json`.
+
 ## Loop Engineering Factory Integration
 
 SuperApp is the **UAT node** in the LEF self-improving loop (LangGraph: `DISCOVER → DEFINE → PLAN → ARCH_REVIEW → BUILD → SEED_DATA → VERIFY → SHIP → REFLECT`).
@@ -182,7 +255,22 @@ superApp_output/
 ├── logs/
 │   └── correlation_report.json  # Log correlation analysis
 ├── artifacts/              # Screenshots, DOM snapshots
-└── agent_report.json       # Agent mode final report
+├── agent_report.json       # Agent mode final report
+├── gate_report.json        # superApp gate: machine-readable verdict (next --baseline)
+├── gate_report.md          # superApp gate: human-readable report
+├── gate_report.xml         # superApp gate: JUnit report
+└── cost.json               # superApp gate: per-task cost / latency
+```
+
+## Tests
+
+The test suite lives in [`tests/`](tests/) (57 tests: CLI gate, cost tracker,
+graders, pipeline gate, statistical gate, task suite, and fixes). Install the
+dev extras and run:
+
+```bash
+pip install -e .[dev]   # pytest + pytest-asyncio
+pytest
 ```
 
 ## Requirements
@@ -294,6 +382,15 @@ pipeline:
 
 ```
 src/                  CLI + pipeline modules (Typer app `superApp`)
+  cli.py              Typer CLI: run, analyze, generate, gate, openhands-start/stop/status
+  pipeline.py         Pipeline orchestrator (scripted | agent modes) + run_gate()
+  task_suite.py       Evaluation gate: load/validate tasks/*.yaml
+  graders.py          Evaluation gate: scripted + LLM-judge trial graders
+  stat_gate.py        Evaluation gate: Wilson CI + baseline regression compare
+  cost_tracker.py     Evaluation gate: per-task cost / latency capture
+tasks/                Curated gate task suite (YAML: fixed inputs + graders/cost limits)
+tests/                pytest suite (57 tests)
+openspec/changes/     Design docs — add-eval-gate/ (gate proposal, design, specs, tasks)
 compose.yaml          OpenHands agent-server container
 run_test.sh           Automated setup & run script (SUPERAPP_* env overrides)
 config.example.yaml   Configuration template
