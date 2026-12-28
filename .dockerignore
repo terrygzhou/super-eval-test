@@ -1,0 +1,16 @@
+.git/
+.venv/
+.uv-cache/
+.dsh/
+.multica/
+__pycache__/
+*.py[cod]
+superApp_output/
+.staging-smoke/
+.state/
+workspace/
+report/
+.codegraph/
+node_modules/
+tools/mermaid-cli/node_modules/
+config.yaml
