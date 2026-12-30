@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "superApp": {
+      "command": "/home/terry/projects/super-eval-test/.venv/bin/superApp",
+      "args": ["mcp"]
+    }
+  }
+}
