@@ -10,7 +10,7 @@
   - `agent` — OpenHands AI agent delegation (3-conversation workflow)
 - **Source-aware test data**: Extracts form schemas, endpoints, and input validation rules from source code
 - **Git-URL source**: `--source https://…` or `git@…` clones into `<output>/source/` automatically
-- **LLM-powered generation**: Uses the LiteLLM proxy (default: `muse-glimmer-1.5-30b` via `localhost:4001`, authenticated with the `super-test` virtual key), with deterministic template fallback when the LLM is unreachable
+- **LLM-powered generation**: Uses the LiteLLM proxy (default: `mistral-5-nano` via `localhost:4001`, authenticated with the `super-test` virtual key), with deterministic template fallback when the LLM is unreachable
 - **Structured output**: JSON results with timestamps, test data, and server log correlation
 - **Evaluation gate**: `superApp gate` runs a curated, versioned task suite (`tasks/`) through repeated deterministic trials, grades each trial, and regression-gates the result against a prior baseline using 95% Wilson confidence intervals — CI-native exit codes (0 pass / 1 regression / 2 infra) and JSON/Markdown/JUnit reports
 - **Loop Engineering Factory integration**: SuperApp is the UAT node inside LEF's self-improving loop — LEF shells out to `superApp run` and the two systems share one OpenHands agent-server and LLM endpoint
@@ -54,7 +54,7 @@ superApp run \
   --output ./superApp_output \
   --config config.yaml \
   --llm-url http://localhost:4001 \
-  --llm-model muse-glimmer-1.5-30b \
+  --llm-model mistral-5-nano \
   --variations 3 \
   --mode scripted \
   --agent-workspace /path/to/host/dir \
@@ -79,7 +79,7 @@ superApp gate --target http://localhost:8081 \
 | `--source` / `-s` | — | Local path **or** git URL; required |
 | `--output` / `-o` | `./superApp_output` | Artifacts directory |
 | `--config` / `-c` | none | Optional `config.yaml` |
-| `--llm-url` / `--llm-model` | `http://localhost:4001` / `muse-glimmer-1.5-30b` | LiteLLM proxy (OpenAI-compatible); `super-test` virtual key by default |
+| `--llm-url` / `--llm-model` | `http://localhost:4001` / `mistral-5-nano` | LiteLLM proxy (OpenAI-compatible); `super-test` virtual key by default |
 | `--variations` / `-v` | 3 | Test data variations per form (1–5) |
 | `--dry-run` | off | Analysis only |
 | `--mode` | `scripted` | `scripted` \| `agent` |
@@ -99,7 +99,7 @@ superApp gate --target http://localhost:8081 \
 | `--cost-gate` | off | Treat a cost-limit breach as a gate failure |
 | `--output` / `-o` | `./superApp_output` | Report directory (`gate_report.{json,md,xml}`, `cost.json`) |
 | `--config` / `-c` | none | Optional `config.yaml` (defaults to self-contained) |
-| `--llm-url` / `--llm-model` | `http://localhost:4001` / `muse-glimmer-1.5-30b` | LiteLLM proxy; used only by an optional LLM-judge grader |
+| `--llm-url` / `--llm-model` | `http://localhost:4001` / `mistral-5-nano` | LiteLLM proxy; used only by an optional LLM-judge grader |
 
 ## MCP
 
@@ -280,7 +280,7 @@ Key integration points:
 
 - **Subprocess call** — LEF's `VERIFY` node shells out to `superApp run …`; the `superApp` command name is part of the public contract (rename it and LEF breaks). LEF reads its own `superApp:` config key and passes `superApp_mode` (`scripted` \| `agent`) through its graph state.
 - **Shared OpenHands agent-server** — LEF's BUILD subgraph and SuperApp's agent mode both delegate to the *same* `openhands-server` container on `loop_factory_loop_factory_network`, so builds and UAT runs share one agent workspace.
-- **Shared LLM** — both systems pin to `muse-glimmer-1.5-30b` via the LiteLLM proxy on `:4001` (host-gateway path from Docker).
+- **Shared LLM** — both systems pin to `mistral-5-nano` via the LiteLLM proxy on `:4001` (host-gateway path from Docker).
 - **Feedback loop** — SuperApp verdicts feed LEF's `REFLECT` node (`FeedbackAggregator` + `diff_engine`), which proposes config diffs — including the `superApp:` key — applied through a HIL gate on the next cycle.
 
 See [`docs/diagrams/lef-superapp-integrated.svg`](docs/diagrams/lef-superapp-integrated.svg) for the full topology.
@@ -318,7 +318,7 @@ pytest
 
 ### All Modes
 - **Python 3.12+**
-- **LLM endpoint** (OpenAI-compatible API). Default: `muse-glimmer-1.5-30b` via LiteLLM on `http://localhost:4001` (virtual key `super-test`). Must be reachable from your host machine.
+- **LLM endpoint** (OpenAI-compatible API). Default: `mistral-5-nano` via LiteLLM on `http://localhost:4001` (virtual key `super-test`). Must be reachable from your host machine.
 
 ### Scripted Mode Only
 - **Playwright** browsers: `playwright install`
@@ -333,7 +333,7 @@ Agent mode requires the **OpenHands Agent Server** container. It is managed via 
 |---|---|
 | Docker & Docker Compose v2 | Container runtime + compose orchestration |
 | Docker-in-Docker | OpenHands mounts `/var/run/docker.sock` to spawn sandbox containers |
-| Accessible LLM | `LLM_BASE_URL` + `LLM_MODEL` env vars on the container (default: `muse-glimmer-1.5-30b` via LiteLLM on host-gateway `:4001`) |
+| Accessible LLM | `LLM_BASE_URL` + `LLM_MODEL` env vars on the container (default: `mistral-5-nano` via LiteLLM on host-gateway `:4001`) |
 | `loop_factory_loop_factory_network` | External Docker network; the container joins it so it shares an agent-server with LEF's BUILD subgraph |
 
 #### Quick Setup
@@ -341,7 +341,7 @@ Agent mode requires the **OpenHands Agent Server** container. It is managed via 
 ```bash
 # 1. LLM endpoint is configured in compose.yaml environment vars:
 #    - LLM_BASE_URL=http://host.docker.internal:4001
-#    - LLM_MODEL=muse-glimmer-1.5-30b
+#    - LLM_MODEL=mistral-5-nano
 #
 # 2. Start the OpenHands container:
 docker compose -f compose.yaml up -d
@@ -397,7 +397,7 @@ source:
 
 llm:
   base_url: "http://localhost:4001"
-  model: "muse-glimmer-1.5-30b"
+  model: "mistral-5-nano"
 
 browser:
   headless: true
