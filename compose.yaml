@@ -20,7 +20,7 @@ services:
       # Container is on loop_factory_loop_factory_network (not openhands-network)
       # so host-gateway is the only path to the LLM on the host.
       - LLM_BASE_URL=http://host.docker.internal:4001
-      - LLM_MODEL=muse-glimmer-1.5-30b
+      - LLM_MODEL=mistral-5-nano
       - LLM_API_KEY=sk-3bYdxBVRlcbHu4ZnaBVoZA
       - SANDBOX_USER_ID=${SANDBOX_USER_ID:-1000}
       - AGENT_SERVER_IMAGE_REPOSITORY=ghcr.io/openhands/agent-server
