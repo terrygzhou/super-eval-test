@@ -3,9 +3,10 @@
 **Phase:** B — Architecture Solution (HLD + LLD + task plan). Derives from
 the Phase A SRS (`docs/sdlc/EYWA-452-srs.md`) and
 `openspec/changes/eywa-452-superapp-mcp-skill/` (identical US/FR/AC/TC
-IDs). **Status at writing:** SRS awaiting Terry's approval (Q1–Q4 in
-SRS §10) — this solution is drafted so `design_review` can start the
-moment it is approved; it changes nothing until then. The baseline was
+IDs). **Status:** Q1 approved — Terry: "approve the baseline scope"
+(2027-01-02); Q2–Q4 (SRS §10) remain open with their documented
+defaults (repo-only publishing; 5 points proposed; LEF implicit).
+`design_review` may start on the approved baseline. The baseline was
 already delivered in commit `0b8684e`, so Phase B is a verification
 design: confirm every AC against the delivered artifact, and rework
 only where approval or a check says so.

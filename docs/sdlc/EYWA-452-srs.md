@@ -544,6 +544,8 @@ client-specific config files beyond the generic shape + Claude shortcut.
 
 - Q1. Approve the baseline scope: 11 tools, six workflows (W1–W6), one
   self-contained file? Reply "approved" (or "approved with changes").
+  **Answered:** Terry — "approve the baseline scope" (2027-01-02). Q1
+  approved as written; Q2–Q4 below remain open with their defaults.
 - Q2. Publishing: repo-only + copy instruction (recommended — zero
   maintenance), or also install into a shared skills directory /
   registry? Default until answered: repo-only.
