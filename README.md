@@ -108,6 +108,12 @@ server (stdio). Launch it with `superApp mcp` or the `superApp-mcp` console
 script; the server (`src/mcp_server.py`) shells out to the CLI commands and
 returns their JSON outputs.
 
+**External agents:** use the ready-made skill at
+[`skills/superapp-mcp/SKILL.md`](skills/superapp-mcp/SKILL.md) — it walks
+an agent through finding/installing the CLI, registering the server, and
+calling every tool below (workflows, job polling, error handling, and CLI
+equivalents). Copy that single file into your client's skills directory.
+
 Generic client config example:
 
 ```json
