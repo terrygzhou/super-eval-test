@@ -150,6 +150,9 @@ kept **in memory by the server process** — poll them with the same
 
 ### W1 — Source only: what forms does this app have?
 
+Prerequisites: a local source path or git URL for the app (ask the user
+if not given). No target URL, browser, or Docker needed.
+
 Use `analyze` alone. Do not start a browser or a job.
 
 1. `analyze(source="<local path or git URL>")`.
@@ -158,6 +161,9 @@ Use `analyze` alone. Do not start a browser or a job.
 3. Report only what `schemas` contains (form names, fields, routes).
 
 ### W2 — Analyze, then generate test data
+
+Prerequisites: a local source path or git URL (as in W1). LLM settings
+stay at their defaults unless the user supplied values.
 
 1. `analyze(source=...)` and keep the returned `output`.
 2. `generate(schemas="<output>/data/schemas.json")` — the path, not the
@@ -183,6 +189,9 @@ install` done, source available.
 
 ### W4 — Evaluation gate (establish, then regression-check)
 
+Prerequisites: a target URL reachable from this machine, run from the
+repo root (for the default `tasks/` suite) or an explicit `suite` dir.
+
 1. First run, no baseline: `gate_start(target="<URL>")` → poll → `job_result`.
    Save the returned `output` — its `gate_report.json` is the baseline.
 2. Later runs: `gate_start(target="<URL>", baseline="<first run output>/gate_report.json")`.
@@ -193,6 +202,10 @@ install` done, source available.
    limits to gate the result.
 
 ### W5 — Agent mode (OpenHands)
+
+Prerequisites: Docker + `docker compose` available, a reachable target
+URL and source (as in W3), and an LLM reachable from inside the
+container (e.g. `host.docker.internal`).
 
 Only when the user asks for agent mode.
 
@@ -206,6 +219,9 @@ Only when the user asks for agent mode.
    restart the pipeline in a loop without changing something.
 
 ### W6 — Traces (read first, prune only on request)
+
+Prerequisites: a task name from the user; stored traces exist only
+where a gate run has written them.
 
 1. `traces_query(task="<task name>")` with `since` / `until` (RFC3339)
    and `run_id` only when the user supplied them.
