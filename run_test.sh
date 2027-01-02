@@ -10,7 +10,7 @@ set -euo pipefail
 : "${SUPERAPP_OUTPUT_DIR:=~/workspace/projects/loop_factory/superApp_output}"
 : "${SUPERAPP_MODE:=agent}"           # scripted | agent
 : "${SUPERAPP_LLM_URL:=http://localhost:4001}"
-: "${SUPERAPP_LLM_MODEL:=muse-glimmer-1.5-30b}"
+: "${SUPERAPP_LLM_MODEL:=mistral-5-nano}"
 : "${SUPERAPP_LLM_API_KEY:=sk-3bYdxBVRlcbHu4ZnaBVoZA}"
 : "${SUPERAPP_VARIATIONS:=3}"
 : "${SUPERAPP_DRY_RUN:=false}"
